@@ -1,10 +1,12 @@
 import logging
 import math
+import re
 import threading
 import time
 from collections import deque
 
 # Added packages
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -52,6 +54,14 @@ _sci_seen: set[int] = set()
 _sci_received_count = 0
 _sci_recent_packets: deque[tuple[int, bytes]] = deque(maxlen=64)
 _sci_lock = threading.Lock()
+
+
+@dataclass(frozen=True)
+class RS422ReplayRecord:
+    timestamp: datetime
+    kind: str
+    packet: Any
+    packet_id: tuple[str, int]
 
 
 def _note_sci_packet(byte_string: str, byte_array: bytes) -> None:
@@ -291,6 +301,65 @@ def _read_rs422_lines(file_path, latest_only: bool) -> tuple[list[str], list[int
     return lines, offsets
 
 
+def read_rs422_replay(file_path: str | Path) -> list[RS422ReplayRecord]:
+    """Decode timestamped EB telemetry packets for replay through the GUI."""
+    source = Path(file_path)
+    lines, offsets = _read_rs422_lines(source, latest_only=False)
+    source_id = str(source.resolve())
+    timestamp: datetime | None = None
+    records: list[RS422ReplayRecord] = []
+    timestamp_pattern = re.compile(r"\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}")
+
+    for index, line in enumerate(lines):
+        if timestamp_pattern.fullmatch(line):
+            timestamp = datetime.strptime(line, "%Y-%m-%d_%H-%M-%S")
+            continue
+        if not line.startswith("Telemetry Data:") or index + 1 >= len(lines):
+            continue
+        byte_string = lines[index + 1]
+        if not byte_string or byte_string.startswith(("Telemetry Data", "Telecommand")):
+            continue
+        try:
+            packet_bytes = bytes(int(value, 16) for value in byte_string.split())
+        except ValueError:
+            continue
+        if len(packet_bytes) < 6:
+            continue
+        if timestamp is None:
+            raise ValueError(f"Missing timestamp before telemetry packet at {source.name}:{index + 1}")
+
+        tm_type_id = (packet_bytes[5] >> 2) & 0x3F
+        packet_id = (source_id, offsets[index])
+        if tm_type_id in (0x1, 0x2):
+            packet = parse_eb_hk(packet_bytes)
+            packet.TM_TYPE_ID = tm_type_id
+            packet.TIME = timestamp
+            packet.RS422_PACKET_ID = packet_id
+            kind = "hk"
+        elif tm_type_id == 0x3:
+            packet = decode_post_hk(packet_bytes)
+            packet.TIME = timestamp
+            packet.RS422_PACKET_ID = packet_id
+            kind = "post"
+        elif tm_type_id in (0x5, 0x6):
+            packet = decode_cscience_data(packet_bytes) if tm_type_id == 0x5 else decode_ncscience_data(packet_bytes)
+            packet = merge_sci_data_packet(packet)
+            packet.TM_TYPE_ID = tm_type_id
+            packet.SCI_PACKET_CRITICALITY = "Critical" if tm_type_id == 0x5 else "Non-Critical"
+            packet.TIME = timestamp
+            packet.RS422_PACKET_ID = packet_id
+            kind = "sci"
+        else:
+            continue
+        records.append(RS422ReplayRecord(timestamp, kind, packet, packet_id))
+
+    if not records:
+        raise ValueError(f"No plottable HK, POST, or SCI telemetry packets found in {source}")
+    if any(right.timestamp < left.timestamp for left, right in zip(records, records[1:])):
+        raise ValueError(f"Telemetry timestamps are not chronological in {source}")
+    return records
+
+
 def read_pkt(file_path, latest_only: bool = False):
     """Reads packet from EB RS422_if.log files."""
     all_lines, line_offsets = _read_rs422_lines(file_path, latest_only=latest_only)
@@ -386,6 +455,7 @@ def read_pkt(file_path, latest_only: bool = False):
             cscience_data.TM_TYPE_ID = tm_type_id
             cscience_data.SCI_PACKET_CRITICALITY = "Critical"
             cscience_data.TIME = datetime.now()
+            cscience_data.RS422_PACKET_ID = (str(Path(file_path).resolve()), line_offsets[tm_index])
             const.sci_queue.put(cscience_data)
             last_cscience_data = cscience_data
             if latest_only:
@@ -400,6 +470,7 @@ def read_pkt(file_path, latest_only: bool = False):
             ncscience_data.TM_TYPE_ID = tm_type_id
             ncscience_data.SCI_PACKET_CRITICALITY = "Non-Critical"
             ncscience_data.TIME = datetime.now()
+            ncscience_data.RS422_PACKET_ID = (str(Path(file_path).resolve()), line_offsets[tm_index])
             const.sci_queue.put(ncscience_data)
             last_ncscience_data = ncscience_data
             if latest_only:

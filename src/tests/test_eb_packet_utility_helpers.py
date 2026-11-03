@@ -199,6 +199,51 @@ def test_read_pkt_processes_all_packet_types_and_skips_bad_rows(
     assert calls["latest_post"] == [post]
 
 
+def test_read_rs422_replay_returns_timestamped_gui_telemetry(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_packet_decoders(monkeypatch)
+    path = tmp_path / "RS422if_replay.log"
+    path.write_text(
+        "\n".join(
+            [
+                "2026-10-20_15-51-43",
+                "Telemetry Data:",
+                _payload(0x1, 1),
+                "2026-10-20_15-51-48",
+                "Telemetry Data:",
+                _payload(0x6, 6),
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    records = epu.read_rs422_replay(path)
+
+    assert [record.kind for record in records] == ["hk", "sci"]
+    assert [record.timestamp.strftime("%H:%M:%S") for record in records] == ["15:51:43", "15:51:48"]
+    assert records[0].packet.TIME == records[0].timestamp
+    assert records[0].packet.TM_TYPE_ID == 0x1
+    assert records[1].packet.TIME == records[1].timestamp
+    assert records[1].packet.TM_TYPE_ID == 0x6
+    assert records[1].packet.SCI_PACKET_CRITICALITY == "Non-Critical"
+    assert records[1].packet.RS422_PACKET_ID == records[1].packet_id
+    assert records[0].packet_id[0] == str(path.resolve())
+
+
+def test_read_rs422_replay_rejects_packet_without_preceding_timestamp(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_packet_decoders(monkeypatch)
+    path = tmp_path / "untimestamped.log"
+    path.write_text("\n".join(["Telemetry Data:", _payload(0x1, 1)]), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Missing timestamp"):
+        epu.read_rs422_replay(path)
+
+
 def test_read_pkt_latest_only_prefers_latest_packet_of_each_type(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,

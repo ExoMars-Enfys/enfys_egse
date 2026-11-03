@@ -2,7 +2,7 @@ from __future__ import annotations
 
 # Std library
 from contextlib import nullcontext
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 import math
 import re
@@ -3708,6 +3708,126 @@ def update_plot_cards(
 # region TM polling — create_poll_tm and supporting helpers
 
 
+def start_rs422_replay(
+    state: dict[str, Any],
+    const: Any,
+    records: list[eb_packet_utility.RS422ReplayRecord],
+    *,
+    speed: float,
+    source_path: Path,
+) -> None:
+    """Start replaying decoded RS422 telemetry through the live UI queues."""
+    if not records:
+        raise ValueError("No telemetry packets are available to replay")
+    if not math.isfinite(speed) or speed <= 0:
+        raise ValueError("Replay speed must be a positive number")
+
+    for packet_queue in (const.hk_queue, const.eb_post_queue, const.sci_queue):
+        if packet_queue is None:
+            continue
+        while not packet_queue.empty():
+            try:
+                packet_queue.get_nowait()
+            except Empty:
+                break
+
+    replay = state.setdefault("rs422_replay", {})
+    replay.clear()
+    replay.update(
+        enabled=True,
+        records=records,
+        index=0,
+        speed=float(speed),
+        source_path=Path(source_path),
+        first_timestamp=records[0].timestamp,
+        wall_start=time.monotonic(),
+        resume_log_search=bool(state.setdefault("log_search", {}).get("enabled", False)),
+        status=f"Playing 0/{len(records)} at {speed:g}x",
+    )
+    state["log_search"]["enabled"] = False
+    state["last_hk_time"] = None
+    state["latest_hk_time"] = None
+    state["last_post_identity"] = {"value": None}
+    state["sci_packet_identities"] = set()
+    state["sci_packets"] = []
+
+
+def stop_rs422_replay(state: dict[str, Any], const: Any) -> None:
+    """Stop playback, discard its queued packets, and restore live log polling."""
+    replay = state.setdefault("rs422_replay", {})
+    replay["enabled"] = False
+    replay["status"] = "Stopped"
+    state.setdefault("log_search", {})["enabled"] = bool(replay.get("resume_log_search", False))
+    for packet_queue in (const.hk_queue, const.eb_post_queue, const.sci_queue):
+        if packet_queue is None:
+            continue
+        while not packet_queue.empty():
+            try:
+                packet_queue.get_nowait()
+            except Empty:
+                break
+
+
+def _eb_sci_packet_identity(packet: Any) -> tuple[Any, ...]:
+    """Prefer the source-log position so packets sharing header values are retained."""
+    packet_id = getattr(packet, "RS422_PACKET_ID", None)
+    if packet_id is not None:
+        return ("RS422", packet_id)
+
+    packet_number = getattr(packet, "PACKET_NUMBER", None)
+    criticality = getattr(packet, "SCI_PACKET_CRITICALITY", None)
+    point_count = int(getattr(packet, "SCI_POINT_COUNT", 0) or 0)
+    sci_points = getattr(packet, "SCI_POINTS", None)
+    if sci_points:
+        first_abs_step = getattr(sci_points[0], "ABS_STEPS", None)
+        last_abs_step = getattr(sci_points[-1], "ABS_STEPS", None)
+    else:
+        first_abs_step = getattr(packet, "ABS_STEPS", None)
+        last_abs_step = first_abs_step
+    return packet_number, criticality, point_count, first_abs_step, last_abs_step
+
+
+def advance_rs422_replay(state: dict[str, Any], const: Any, *, now: float | None = None) -> None:
+    """Queue packets whose recorded timestamps have elapsed at the selected speed."""
+    replay = state.get("rs422_replay", {})
+    if not replay.get("enabled"):
+        return
+    records = replay["records"]
+    elapsed = max(0.0, (time.monotonic() if now is None else now) - replay["wall_start"]) * replay["speed"]
+    playback_time = replay["first_timestamp"] + timedelta(seconds=elapsed)
+    while replay["index"] < len(records) and records[replay["index"]].timestamp <= playback_time:
+        record = records[replay["index"]]
+        if record.kind == "hk":
+            const.hk_queue.put(record.packet)
+        elif record.kind == "post":
+            const.eb_post_queue.put(record.packet)
+        elif record.kind == "sci":
+            const.sci_queue.put(record.packet)
+        replay["index"] += 1
+    replay["status"] = (
+        f"Playing {replay['index']}/{len(records)} at {replay['speed']:g}x"
+        if replay["index"] < len(records)
+        else f"Finishing {replay['index']}/{len(records)}"
+    )
+    status_label = state.get("rs422_replay_status_label")
+    if status_label is not None:
+        status_label.set_text(replay["status"])
+    queues_empty = all(
+        packet_queue.empty()
+        for packet_queue in (const.hk_queue, const.eb_post_queue, const.sci_queue)
+        if packet_queue is not None
+    )
+    if replay["index"] == len(records) and queues_empty:
+        replay["enabled"] = False
+        replay["status"] = f"Complete ({replay['index']} packets)"
+        state.setdefault("log_search", {})["enabled"] = bool(replay.get("resume_log_search", False))
+        button = state.get("rs422_replay_button")
+        if button is not None:
+            button.set_text("Replay RS422 log")
+        if status_label is not None:
+            status_label.set_text(replay["status"])
+
+
 def create_poll_tm(
     *,
     app: Any,
@@ -3728,34 +3848,48 @@ def create_poll_tm(
         # Independent packet counters
         counts = state.setdefault("packet_counts", {"hk": 0, "post": 0, "sci": 0})
         mode = state.get("mode", "EB")
+        replay_active = bool(state.get("rs422_replay", {}).get("enabled"))
+        if replay_active and mode != "EB":
+            stop_rs422_replay(state, const)
+            replay_button = state.get("rs422_replay_button")
+            if replay_button is not None:
+                replay_button.set_text("Replay RS422 log")
+            status_label = state.get("rs422_replay_status_label")
+            if status_label is not None:
+                status_label.set_text("Stopped: EB mode is required")
+            logger.warning("Stopped RS422 replay because the GUI left EB mode")
+            replay_active = False
         if mode == "EB":
-            rs422_log_path = getattr(app.state.eb_interface, "rs422_log_path", None)
-            log_selected = bool(rs422_log_path)
-            if not log_selected:
-                eb_metrics_card.set_no_data()
-                ob_metrics_card.set_no_data()
-                packet_metrics_card.set_no_data()
-                return
+            if replay_active:
+                advance_rs422_replay(state, const)
+            else:
+                rs422_log_path = getattr(app.state.eb_interface, "rs422_log_path", None)
+                log_selected = bool(rs422_log_path)
+                if not log_selected:
+                    eb_metrics_card.set_no_data()
+                    ob_metrics_card.set_no_data()
+                    packet_metrics_card.set_no_data()
+                    return
 
-            if not state["log_search"]["enabled"]:
-                return
+                if not state["log_search"]["enabled"]:
+                    return
 
-            # EB mode packets are sourced from the RS422 decode path.
-            # Only re-read when file mtime changes. A parse can take longer as the
-            # session log grows, so never allow timer ticks to stack parse jobs.
-            if state.get("_rs422_parse_busy", False):
-                return
-            if eb_interface.rs422_log_changed(Path(rs422_log_path)):
-                state["_rs422_parse_busy"] = True
-                try:
-                    # read_pkt scans the RS422 log. Logs grow throughout a run, so doing
-                    # this on the UI event loop eventually stalls every NiceGUI timer
-                    # (including the PSU display). Parse it in the I/O worker pool.
-                    await run.io_bound(eb_packet_utility.read_pkt, rs422_log_path, True)
-                except Exception as e:
-                    logger.error(f"Failed to read packet log: {e}")
-                finally:
-                    state["_rs422_parse_busy"] = False
+                # EB mode packets are sourced from the RS422 decode path.
+                # Only re-read when file mtime changes. A parse can take longer as the
+                # session log grows, so never allow timer ticks to stack parse jobs.
+                if state.get("_rs422_parse_busy", False):
+                    return
+                if eb_interface.rs422_log_changed(Path(rs422_log_path)):
+                    state["_rs422_parse_busy"] = True
+                    try:
+                        # read_pkt scans the RS422 log. Logs grow throughout a run, so doing
+                        # this on the UI event loop eventually stalls every NiceGUI timer
+                        # (including the PSU display). Parse it in the I/O worker pool.
+                        await run.io_bound(eb_packet_utility.read_pkt, rs422_log_path, True)
+                    except Exception as e:
+                        logger.error(f"Failed to read packet log: {e}")
+                    finally:
+                        state["_rs422_parse_busy"] = False
 
         processed_hk = False
         last_hk_time = state.setdefault("latest_hk_time", None)
@@ -3763,13 +3897,14 @@ def create_poll_tm(
         # Bound work per tick so a backlog cannot monopolize the GUI event loop.
         processed_hk_count = 0
         max_hk_packets_per_tick = 5
-        while not const.hk_queue.empty():
-            try:
-                if const.hk_queue.qsize() <= 1:
+        if not replay_active:
+            while not const.hk_queue.empty():
+                try:
+                    if const.hk_queue.qsize() <= 1:
+                        break
+                    const.hk_queue.get_nowait()
+                except (Empty, AttributeError):
                     break
-                const.hk_queue.get_nowait()
-            except (Empty, AttributeError):
-                break
         while not const.hk_queue.empty() and processed_hk_count < max_hk_packets_per_tick:
             processed_hk = True
             hk = const.hk_queue.get()
@@ -3901,7 +4036,7 @@ def create_poll_tm(
             # EB packets are complete multi-point products, so retain its legacy
             # latest-packet behaviour. Each OB packet is one scan point; draining
             # that queue here would punch holes in the plotted OB scan.
-            if mode != "OB":
+            if mode != "OB" and not replay_active:
                 while not const.sci_queue.empty():
                     try:
                         if const.sci_queue.qsize() <= 1:
@@ -4062,20 +4197,7 @@ def create_poll_tm(
                         continue
                     if not hasattr(latest_sci, "TIME"):
                         latest_sci.TIME = datetime.now()
-                    # Build identity tuple (packet_number, criticality, point_count, first_abs_step, last_abs_step)
-                    packet_number = getattr(latest_sci, "PACKET_NUMBER", None)
-                    criticality = getattr(latest_sci, "SCI_PACKET_CRITICALITY", None)
-                    point_count = int(getattr(latest_sci, "SCI_POINT_COUNT", 0) or 0)
-                    first_abs_step = None
-                    last_abs_step = None
-                    sci_points = getattr(latest_sci, "SCI_POINTS", None)
-                    if sci_points:
-                        first_abs_step = getattr(sci_points[0], "ABS_STEPS", None)
-                        last_abs_step = getattr(sci_points[-1], "ABS_STEPS", None)
-                    elif hasattr(latest_sci, "ABS_STEPS"):
-                        first_abs_step = getattr(latest_sci, "ABS_STEPS", None)
-                        last_abs_step = first_abs_step
-                    sci_identity = (packet_number, criticality, point_count, first_abs_step, last_abs_step)
+                    sci_identity = _eb_sci_packet_identity(latest_sci)
                     if sci_identity in sci_packet_identities:
                         logger.debug("Ignoring duplicate science packet in SCI queue")
                         continue
@@ -4102,24 +4224,7 @@ def create_poll_tm(
                     del sci_packets[:-max_sci_packets]
 
                 # Rebuild identity set from retained packets
-                state["sci_packet_identities"] = {
-                    (
-                        getattr(p, "PACKET_NUMBER", None),
-                        getattr(p, "SCI_PACKET_CRITICALITY", None),
-                        int(getattr(p, "SCI_POINT_COUNT", 0) or 0),
-                        (
-                            getattr(p.SCI_POINTS[0], "ABS_STEPS", None)
-                            if getattr(p, "SCI_POINTS", None)
-                            else getattr(p, "ABS_STEPS", None)
-                        ),
-                        (
-                            getattr(p.SCI_POINTS[-1], "ABS_STEPS", None)
-                            if getattr(p, "SCI_POINTS", None)
-                            else getattr(p, "ABS_STEPS", None)
-                        ),
-                    )
-                    for p in sci_packets
-                }
+                state["sci_packet_identities"] = {_eb_sci_packet_identity(packet) for packet in sci_packets}
 
                 if new_sci_packets > 0:
                     if "EB_SCI" in packet_viewer_controllers and sci_packets:

@@ -17,7 +17,8 @@ from nicegui import app, run, ui
 # Local modules
 from core_modules import config
 from core_modules import constants as const
-from utility_modules import eb_interface, ebtcs
+from core_modules import measurement_config
+from utility_modules import eb_interface, eb_packet_utility, ebtcs
 from utility_modules.desktop_launcher import destroy_desktop_window
 from widget_modules import file_dialog_window_widget, ui_runtime_controller
 
@@ -112,6 +113,8 @@ def _invoke_script_entry_point(script_runner: Any, state: dict[str, Any]) -> Non
             kwargs[name] = state.get("ob_worker")
         elif name == "gui_state":
             kwargs[name] = state
+        elif name in {"sci_bin_chop_targets", "dark_positions"} and name in state:
+            kwargs[name] = dict(state[name])
         elif name in state and parameter.default is parameter.empty:
             kwargs[name] = state.get(name)
 
@@ -349,6 +352,70 @@ def create_menu(
                             on_click=send_safe_tc,
                         ).classes("w-full whitespace-nowrap rounded-full")
 
+                        rs422_replay_speed = ui.select(
+                            {1.0: "1x", 5.0: "5x", 10.0: "10x"},
+                            value=10.0,
+                            label="RS422 replay speed",
+                        ).classes("w-full")
+                        state["rs422_replay_speed_select"] = rs422_replay_speed
+                        state["rs422_replay_status_label"] = ui.label("Select an RS422 log to replay").classes(
+                            "egse-metric-label"
+                        )
+
+                        async def toggle_rs422_replay() -> None:
+                            replay_state = state.setdefault("rs422_replay", {})
+                            replay_button = state["rs422_replay_button"]
+                            status_label = state["rs422_replay_status_label"]
+                            if replay_state.get("enabled"):
+                                ui_runtime_controller.stop_rs422_replay(state, const)
+                                replay_button.set_text("Replay RS422 log")
+                                status_label.set_text("Stopped")
+                                ui.notify("RS422 replay stopped", type="info")
+                                return
+                            if state.get("mode") != "EB":
+                                ui.notify("Switch to EB mode before replaying RS422 telemetry", type="warning")
+                                return
+                            if ui_runtime_controller.is_script_running():
+                                ui.notify("Stop the running script before replaying RS422 telemetry", type="warning")
+                                return
+                            if state.get("rs422_replay_busy"):
+                                ui.notify("RS422 replay is already loading", type="warning")
+                                return
+
+                            state["rs422_replay_busy"] = True
+                            try:
+                                selected = await run.io_bound(app.state.eb_interface.select_rs422_log, state["logger"])
+                                if not selected:
+                                    return
+                                selected_path = getattr(app.state.eb_interface, "rs422_log_path", None)
+                                if not selected_path:
+                                    raise RuntimeError("The selected RS422 log path is unavailable")
+                                source_path = Path(selected_path)
+                                records = await run.io_bound(eb_packet_utility.read_rs422_replay, source_path)
+                                speed = float(rs422_replay_speed.value)
+                                ui_runtime_controller.start_rs422_replay(
+                                    state,
+                                    const,
+                                    records,
+                                    speed=speed,
+                                    source_path=source_path,
+                                )
+                                replay_button.set_text("Stop RS422 replay")
+                                status_label.set_text(f"Playing 0/{len(records)} at {speed:g}x")
+                                ui.notify(
+                                    f"Loaded {len(records)} packets from {source_path.name} at {speed:g}x",
+                                    type="positive",
+                                )
+                            except Exception as exc:
+                                state["logger"].exception("Could not start RS422 replay")
+                                ui.notify(f"Could not start RS422 replay: {exc}", type="negative")
+                            finally:
+                                state["rs422_replay_busy"] = False
+
+                        state["rs422_replay_button"] = ui.button(
+                            "Replay RS422 log", on_click=toggle_rs422_replay
+                        ).classes("w-full whitespace-nowrap rounded-full")
+
                 ui.button(
                     "Scope Settings",
                     on_click=_open_scope_settings_dialog,
@@ -383,6 +450,25 @@ def create_menu(
                     if val in script_keys:
                         return script_keys[val]
                     return script_keys[script_labels[0]] if script_labels else ""
+
+                last_selected_script = {"value": selected_script.value}
+
+                def _on_script_selection_changed(event: Any) -> None:
+                    selected_label = event.value
+                    selected_key = script_keys.get(selected_label, "")
+                    if selected_key != "ob_acq":
+                        last_selected_script["value"] = selected_label
+                        return
+
+                    previous_label = last_selected_script["value"]
+
+                    def _cancel_ob_acq_settings() -> None:
+                        selected_script.set_value(previous_label)
+
+                    _open_ob_acq_settings_dialog(state, on_cancel=_cancel_ob_acq_settings)
+                    last_selected_script["value"] = selected_label
+
+                selected_script.on_value_change(_on_script_selection_changed)
 
                 ui.add_css(".q-tooltip { font-size: 1.1rem !important; }")
 
@@ -666,6 +752,85 @@ def _open_scope_settings_dialog() -> None:
     dialog.open()
 
 
+def _open_ob_acq_settings_dialog(
+    state: dict[str, Any],
+    on_cancel: Any = None,
+) -> None:
+    """Collect per-run SCI chop targets and dark positions for OB_ACQ."""
+    current_targets = state.get("sci_bin_chop_targets", measurement_config.SCI_BIN_CHOP_TARGETS)
+    current_positions = state.get("dark_positions", measurement_config.DARK_POSITIONS)
+    state["ob_acq_settings_pending"] = True
+
+    with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[30rem] max-w-full"):
+        ui.label("OB_ACQ SCI Parameters").classes("font-bold egse-title")
+        ui.separator()
+        ui.label("Binary chop targets (DN)").classes("font-medium")
+        swir_target = ui.number(
+            "SWIR",
+            value=current_targets["SWIR"],
+            precision=0,
+            step=1,
+        ).classes("w-full")
+        mwir_target = ui.number(
+            "MWIR",
+            value=current_targets["MWIR"],
+            precision=0,
+            step=1,
+        ).classes("w-full")
+        ui.label("Dark positions (motor steps)").classes("font-medium")
+        swir_position = ui.number(
+            "SWIR",
+            value=current_positions["SWIR"],
+            precision=0,
+            step=1,
+        ).classes("w-full")
+        mwir_position = ui.number(
+            "MWIR",
+            value=current_positions["MWIR"],
+            precision=0,
+            step=1,
+        ).classes("w-full")
+
+        def _cancel() -> None:
+            state["ob_acq_settings_pending"] = False
+            dialog.close()
+            if on_cancel is not None:
+                on_cancel()
+
+        def _apply() -> None:
+            fields = (
+                ("SWIR chop target", swir_target.value),
+                ("MWIR chop target", mwir_target.value),
+                ("SWIR dark position", swir_position.value),
+                ("MWIR dark position", mwir_position.value),
+            )
+            parsed: list[int] = []
+            for label, value in fields:
+                if value is None:
+                    ui.notify(f"Enter a whole number for {label}", type="warning")
+                    return
+                try:
+                    numeric_value = float(value)
+                except (TypeError, ValueError):
+                    ui.notify(f"Enter a whole number for {label}", type="warning")
+                    return
+                if not numeric_value.is_integer() or numeric_value < 0:
+                    ui.notify(f"{label} must be a non-negative whole number", type="warning")
+                    return
+                parsed.append(int(numeric_value))
+
+            state["sci_bin_chop_targets"] = {"SWIR": parsed[0], "MWIR": parsed[1]}
+            state["dark_positions"] = {"SWIR": parsed[2], "MWIR": parsed[3]}
+            state["ob_acq_settings_pending"] = False
+            dialog.close()
+            ui.notify("OB_ACQ parameters applied", type="positive")
+
+        with ui.row().classes("w-full justify-end gap-2"):
+            ui.button("Cancel", on_click=_cancel).props("flat")
+            ui.button("Apply", on_click=_apply, color="primary")
+    dialog.open()
+
+
 async def _run_txt_script(state: dict[str, Any], buttons_row: Any = None) -> None:
     """Pick a .txt script file and typecast it to CmdTool."""
     if state.get("txt_script_busy", False):
@@ -716,6 +881,10 @@ async def _run_selected_script(state: dict[str, Any], script_key: str, buttons_r
         await _run_txt_script(state, buttons_row)
         return
 
+    if key == "ob_acq" and state.get("ob_acq_settings_pending"):
+        ui.notify("Apply or cancel the OB_ACQ parameters before starting the script", type="warning")
+        return
+
     script = _discover_eb_scripts().get(key)
     if script is None:
         ui.notify("Unsupported script selected", color="negative")
@@ -750,6 +919,13 @@ async def _run_selected_script(state: dict[str, Any], script_key: str, buttons_r
             ui.notify("Cannot start script: CmdTool window is not available", color="negative")
             return
 
+    script_state = state
+    if key == "ob_acq":
+        script_state = state.copy()
+        for setting_name in ("sci_bin_chop_targets", "dark_positions"):
+            if setting_name in state:
+                script_state[setting_name] = dict(state[setting_name])
+
     ui_runtime_controller.start_script(script_name=key)
 
     def _runner() -> None:
@@ -776,7 +952,7 @@ async def _run_selected_script(state: dict[str, Any], script_key: str, buttons_r
                     psu_lock=state.get("psu_lock"),
                 )
             else:
-                _invoke_script_entry_point(script_runner, state)
+                _invoke_script_entry_point(script_runner, script_state)
 
             replay = state.get("ob_replay")
             if replay is not None and replay.last_error is not None:

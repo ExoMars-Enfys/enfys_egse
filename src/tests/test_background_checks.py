@@ -755,6 +755,37 @@ def test_verify_sci_readings_rejects_high_gain_values_outside_calibration(monkey
         sci_acq.verify_sci_readings("port", expected_swir_offset=2020, expected_mwir_offset=2420)
 
 
+def test_verify_sci_readings_uses_configured_dark_positions_and_chop_targets(monkeypatch):
+    responses = [
+        SimpleNamespace(SWIR_OFFSET=2020, MWIR_OFFSET=2420, SWIR_HIGH=6000, MWIR_HIGH=20000)
+        for _ in range(10)
+    ]
+    positions = []
+
+    class _Checks:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def move_to_absolute_position(self, position, *, label):
+            positions.append((position, label))
+
+    monkeypatch.setattr(sci_acq.bg, "CommandChecks", _Checks)
+    monkeypatch.setattr(sci_acq.bg, "request_science", lambda *_args, **_kwargs: responses.pop(0))
+    monkeypatch.setattr(sci_acq.bg, "gate_script_control", lambda: None)
+    monkeypatch.setattr(sci_acq.time, "sleep", lambda _seconds: None)
+
+    result = sci_acq.verify_sci_readings(
+        "port",
+        expected_swir_offset=2020,
+        expected_mwir_offset=2420,
+        binary_chop_targets={"SWIR": 6000, "MWIR": 20000},
+        dark_positions={"SWIR": 9300, "MWIR": 8100},
+    )
+
+    assert len(result) == 10
+    assert [position for position, _label in positions] == [9300, 8100]
+
+
 def test_verify_sci_readings_routes_failures_through_popup_callbacks(monkeypatch):
     response = SimpleNamespace(SWIR_OFFSET=2020, MWIR_OFFSET=2420, SWIR_HIGH=5751, MWIR_HIGH=20000)
     class _Checks:
@@ -872,6 +903,34 @@ def test_choose_dac_offsets_uses_light_offset_targets(monkeypatch):
     assert offsets == (2800, 2500)
     assert chop_targets == [("SWIR", 5250), ("MWIR", 10000)]
     assert verifications[0]["light_reading"] is True
+
+
+def test_choose_dac_offsets_uses_configured_binary_chop_targets(monkeypatch):
+    class _Checks:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def move_to_absolute_position(self, *_args, **_kwargs):
+            pass
+
+    chop_targets = []
+    monkeypatch.setattr(sci_acq.bg, "CommandChecks", _Checks)
+    monkeypatch.setattr(
+        sci_acq,
+        "find_dac_offset",
+        lambda _port, sensor, target, *_args, **_kwargs: (
+            chop_targets.append((sensor, target)) or {"SWIR": 2020, "MWIR": 2420}[sensor]
+        ),
+    )
+    monkeypatch.setattr(sci_acq, "_run_transaction", lambda *_args: None)
+    monkeypatch.setattr(sci_acq, "verify_dac_offset", lambda *_args, **_kwargs: None)
+
+    sci_acq.choose_dac_offsets(
+        "port",
+        binary_chop_targets={"SWIR": 6100, "MWIR": 21000},
+    )
+
+    assert chop_targets == [("SWIR", 6100), ("MWIR", 21000)]
 
 
 def test_choose_dac_offsets_rejects_out_of_range_selection_before_applying(monkeypatch):
