@@ -166,6 +166,7 @@ def choose_dac_offsets(
     worker: Any = None,
     *,
     light_reading: bool = False,
+    binary_chop_targets: dict[str, int] | None = None,
     on_failure: Callable[..., bool] | None = None,
     notify_negative: Callable[[str], Any] | None = None,
     notify_positive: Callable[[str], Any] | None = None,
@@ -182,7 +183,9 @@ def choose_dac_offsets(
 
     # SWIR binary chop
     checks.move_to_absolute_position(SWIR_BINARY_CHOP_LOCATION, label="SWIR DAC chop position")
-    chop_targets = limits.SCI_LIGHT_BIN_CHOP_TARGETS if light_reading else limits.SCI_BIN_CHOP_TARGETS
+    chop_targets = binary_chop_targets
+    if chop_targets is None:
+        chop_targets = limits.SCI_LIGHT_BIN_CHOP_TARGETS if light_reading else limits.SCI_BIN_CHOP_TARGETS
     swir_offset = find_dac_offset(
         port, "SWIR", chop_targets["SWIR"], 1, port_lock=port_lock, worker=worker
     )
@@ -434,6 +437,8 @@ def verify_sci_readings(
     light_reading: bool = False,
     expected_swir_offset: int | None = None,
     expected_mwir_offset: int | None = None,
+    binary_chop_targets: dict[str, int] | None = None,
+    dark_positions: dict[str, int] | None = None,
     on_failure: Callable[..., bool] | None = None,
     notify_negative: Callable[[str], Any] | None = None,
     notify_positive: Callable[[str], Any] | None = None,
@@ -452,13 +457,19 @@ def verify_sci_readings(
         last_motor_params=limits.MOTOR_NOMINAL_PARAMS,
     )
 
-    for sensor, position, field in (
-        ("SWIR", limits.DARK_POSITIONS["SWIR"], "SWIR_HIGH"),
-        ("MWIR", limits.DARK_POSITIONS["MWIR"], "MWIR_HIGH"),
-    ):
+    configured_dark_positions = dark_positions if dark_positions is not None else limits.DARK_POSITIONS
+    for sensor, field in (("SWIR", "SWIR_HIGH"), ("MWIR", "MWIR_HIGH")):
+        position = configured_dark_positions[sensor]
         checks.move_to_absolute_position(position, label=f"{sensor} SCI verification dark position")
-        high_gain_limits = limits.SCI_LIGHT_HIGH_GAIN_DN_LIMITS if light_reading else limits.SCI_HIGH_GAIN_DN_LIMITS
-        low, high = high_gain_limits[field]
+        if binary_chop_targets is None:
+            high_gain_limits = (
+                limits.SCI_LIGHT_HIGH_GAIN_DN_LIMITS if light_reading else limits.SCI_HIGH_GAIN_DN_LIMITS
+            )
+            low, high = high_gain_limits[field]
+        else:
+            tolerance = 500 if sensor == "SWIR" else (2500 if light_reading else 5000)
+            target = binary_chop_targets[sensor]
+            low, high = target - tolerance, target + tolerance
         for sample_number in range(1, 6):
             sci = bg.request_science(
                 port,
