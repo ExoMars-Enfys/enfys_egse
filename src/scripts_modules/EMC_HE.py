@@ -58,6 +58,7 @@ def run_emc_he(verification: bool = True) -> None:
             if latest_psu is not None:
                 ch4_current_ma = ui_runtime_controller.consumption_check("State2", latest_psu, errors)
             if latest_hk is not None:
+                ui_runtime_controller.verify_sci_toggle_off(latest_hk, errors)
                 if hasattr(latest_hk, "THRM_STATUS") and getattr(latest_hk.THRM_STATUS, "HMS", 0) != 1:
                     errors.append("Mechanism heater is not ON (THRM_STATUS.HMS!=1)")
                 if hasattr(latest_hk, "THRM_STATUS") and getattr(latest_hk.THRM_STATUS, "HDS", 0) != 1:
@@ -126,6 +127,7 @@ def run_emc_he(verification: bool = True) -> None:
             if latest_psu is not None:
                 ui_runtime_controller.consumption_check(["Standby", "Mech", "Det"], latest_psu, errors)
             if latest_hk is not None:
+                ui_runtime_controller.verify_sci_toggle_off(latest_hk, errors)
                 if hasattr(latest_hk, "THRM_STATUS") and getattr(latest_hk.THRM_STATUS, "HMS", 0) == 1:
                     errors.append(
                         f"Mechanism heater is ON (THRM_STATUS.HMS={getattr(latest_hk.THRM_STATUS, 'HMS', 0)})"

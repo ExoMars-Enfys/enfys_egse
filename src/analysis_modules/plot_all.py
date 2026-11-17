@@ -6,6 +6,7 @@ on a single shared datetime x-axis.  Zooming any subplot updates all others.
 
 import argparse
 import csv
+import ctypes
 import os
 import re
 import sys
@@ -284,6 +285,183 @@ def discover_ob_log_sets(inputs):
         seen.add(signature)
         unique.append(group)
     return unique
+
+
+def discover_rs422_logs(inputs):
+    """Expand selected folders into their RS422 logs, retaining directly selected files."""
+    logs = []
+    seen = set()
+    for selected in inputs or []:
+        selected = Path(selected)
+        if selected.is_dir():
+            candidates = [
+                path
+                for path in sorted(selected.rglob("*"))
+                if path.is_file() and path.name.lower().startswith("rs422if_") and path.suffix.lower() == ".log"
+            ]
+            if not candidates:
+                print(f"Warning: no RS422if_*.log files found in folder: {selected}")
+        elif selected.is_file():
+            candidates = (selected,)
+        else:
+            print(f"Warning: RS422 path not found: {selected}")
+            continue
+
+        for candidate in candidates:
+            key = os.path.normcase(str(candidate.resolve()))
+            if key not in seen:
+                seen.add(key)
+                logs.append(candidate)
+    return logs
+
+
+def _select_multiple_folders(initial_dir, owner_hwnd=0):
+    """Open the native Windows folder picker with multi-select enabled."""
+    if os.name != "nt":
+        raise OSError("Selecting multiple folders requires the Windows folder picker.")
+
+    from uuid import UUID
+
+    class GUID(ctypes.Structure):
+        _fields_ = [
+            ("Data1", ctypes.c_ulong),
+            ("Data2", ctypes.c_ushort),
+            ("Data3", ctypes.c_ushort),
+            ("Data4", ctypes.c_ubyte * 8),
+        ]
+
+        @classmethod
+        def from_uuid(cls, value):
+            raw = UUID(value).bytes_le
+            return cls(
+                int.from_bytes(raw[0:4], "little"),
+                int.from_bytes(raw[4:6], "little"),
+                int.from_bytes(raw[6:8], "little"),
+                (ctypes.c_ubyte * 8).from_buffer_copy(raw[8:]),
+            )
+
+    def call_method(instance, index, *argtypes):
+        vtable = ctypes.cast(instance, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        function = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(vtable[index])
+        return function
+
+    def check_hresult(result, operation):
+        if result < 0:
+            raise OSError(f"{operation} failed with HRESULT 0x{result & 0xFFFFFFFF:08X}")
+
+    ole32 = ctypes.OleDLL("ole32")
+    shell32 = ctypes.OleDLL("shell32")
+    ole32.CoInitialize.argtypes = [ctypes.c_void_p]
+    ole32.CoInitialize.restype = ctypes.c_long
+    ole32.CoUninitialize.argtypes = []
+    ole32.CoUninitialize.restype = None
+
+    clsid_file_open_dialog = GUID.from_uuid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")
+    iid_file_open_dialog = GUID.from_uuid("D57C7288-D4AD-4768-BE02-9D969532D960")
+    iid_shell_item = GUID.from_uuid("43826D1E-E718-42EE-BC55-A1E261C37BFE")
+
+    initialized = ole32.CoInitialize(None)
+    changed_mode = ctypes.c_long(0x80010106).value
+    if initialized < 0 and initialized != changed_mode:
+        check_hresult(initialized, "COM initialization")
+    uninitialize = initialized >= 0
+
+    dialog = ctypes.c_void_p()
+    initial_item = ctypes.c_void_p()
+    results = ctypes.c_void_p()
+    shell_items = []
+    try:
+        ole32.CoCreateInstance.argtypes = [
+            ctypes.POINTER(GUID),
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ctypes.POINTER(GUID),
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        ole32.CoCreateInstance.restype = ctypes.c_long
+        check_hresult(
+            ole32.CoCreateInstance(
+                ctypes.byref(clsid_file_open_dialog),
+                None,
+                1,
+                ctypes.byref(iid_file_open_dialog),
+                ctypes.byref(dialog),
+            ),
+            "Creating the folder picker",
+        )
+
+        get_options = call_method(dialog, 10, ctypes.POINTER(ctypes.c_ulong))
+        options = ctypes.c_ulong()
+        check_hresult(get_options(dialog, ctypes.byref(options)), "Reading folder picker options")
+        set_options = call_method(dialog, 9, ctypes.c_ulong)
+        flags = options.value | 0x20 | 0x40 | 0x200 | 0x800
+        check_hresult(set_options(dialog, flags), "Enabling folder multi-select")
+
+        set_title = call_method(dialog, 17, ctypes.c_wchar_p)
+        check_hresult(set_title(dialog, "Select folders containing RS422 logs"), "Setting folder picker title")
+
+        shell32.SHCreateItemFromParsingName.argtypes = [
+            ctypes.c_wchar_p,
+            ctypes.c_void_p,
+            ctypes.POINTER(GUID),
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        shell32.SHCreateItemFromParsingName.restype = ctypes.c_long
+        initial_path = Path(initial_dir)
+        if initial_path.is_dir():
+            check_hresult(
+                shell32.SHCreateItemFromParsingName(
+                    str(initial_path),
+                    None,
+                    ctypes.byref(iid_shell_item),
+                    ctypes.byref(initial_item),
+                ),
+                "Opening the initial folder",
+            )
+            set_folder = call_method(dialog, 12, ctypes.c_void_p)
+            check_hresult(set_folder(dialog, initial_item), "Setting the initial folder")
+
+        show = call_method(dialog, 3, ctypes.c_void_p)
+        result = show(dialog, owner_hwnd)
+        if result == ctypes.c_long(0x800704C7).value:
+            return []
+        check_hresult(result, "Showing the folder picker")
+
+        get_results = call_method(dialog, 27, ctypes.POINTER(ctypes.c_void_p))
+        check_hresult(get_results(dialog, ctypes.byref(results)), "Reading selected folders")
+        get_count = call_method(results, 7, ctypes.POINTER(ctypes.c_ulong))
+        count = ctypes.c_ulong()
+        check_hresult(get_count(results, ctypes.byref(count)), "Counting selected folders")
+
+        get_item_at = call_method(results, 8, ctypes.c_ulong, ctypes.POINTER(ctypes.c_void_p))
+        get_display_name = None
+        folders = []
+        for index in range(count.value):
+            item = ctypes.c_void_p()
+            check_hresult(get_item_at(results, index, ctypes.byref(item)), "Reading a selected folder")
+            shell_items.append(item)
+            if get_display_name is None:
+                get_display_name = call_method(item, 5, ctypes.c_ulong, ctypes.POINTER(ctypes.c_void_p))
+            display_name = ctypes.c_void_p()
+            check_hresult(get_display_name(item, 0x80058000, ctypes.byref(display_name)), "Reading a folder path")
+            try:
+                folders.append(Path(ctypes.wstring_at(display_name.value)))
+            finally:
+                ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+                ole32.CoTaskMemFree.restype = None
+                ole32.CoTaskMemFree(display_name)
+        return folders
+    finally:
+        release = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)
+        for item in shell_items:
+            vtable = ctypes.cast(item, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+            release(vtable[2])(item)
+        for instance in (results, initial_item, dialog):
+            if instance:
+                vtable = ctypes.cast(instance, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+                release(vtable[2])(instance)
+        if uninitialize:
+            ole32.CoUninitialize()
 
 
 def merge_psu_arrays(psu_log_paths):
@@ -2177,9 +2355,9 @@ def main():
     def _title_for_logs(paths):
         names = [p.name for p in paths]
         if not names:
-            return "Combined Analysis"
+            return "Analysis"
         if len(names) == 1:
-            return f"Combined Analysis — {names[0]}"
+            return f"Log Analysis — {names[0]}"
         return f"Combined Analysis — {names[0]} + {len(names) - 1} more"
 
     def _analyze(log_paths, psu_log, ob_inputs=None):
@@ -2189,6 +2367,7 @@ def main():
         all_sci = []
         auto_psu_logs = []
 
+        log_paths = discover_rs422_logs(log_paths)
         for lp in log_paths:
             if not lp.exists():
                 print(f"Warning: RS422 log not found: {lp}")
@@ -2370,19 +2549,22 @@ def main():
         }
 
     def _pick_rs422_files(current):
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes("-topmost", True)
-        start_dir = str(current[0].parent if current else LOG_PATH.parent)
+        root = getattr(tk, "_default_root", None)
+        owns_root = root is None
+        if owns_root:
+            root = tk.Tk()
+            root.withdraw()
+        first_path = Path(current[0]) if current else LOG_PATH
+        initial_dir = first_path if first_path.is_dir() else first_path.parent
         try:
-            chosen = filedialog.askopenfilenames(
-                title="Select one or more RS422 logs",
-                initialdir=start_dir,
-                filetypes=[("Log files", "*.log *.LOG *.txt"), ("All files", "*.*")],
-            )
+            folders = _select_multiple_folders(initial_dir, root.winfo_id())
+            return folders or None
+        except (OSError, ValueError, ctypes.ArgumentError, tk.TclError) as exc:
+            messagebox.showerror("Open RS422 folders", str(exc), parent=root)
+            return None
         finally:
-            root.destroy()
-        return [Path(p) for p in chosen] if chosen else None
+            if owns_root:
+                root.destroy()
 
     def _pick_ob_files(current):
         root = tk.Tk()
@@ -2564,9 +2746,7 @@ def main():
                 return
             state["panel_visibility"] = new_vis
             state["custom_fields"] = kept_custom_fields
-            last_result = state.get("last_result")
-            if isinstance(last_result, dict):
-                _apply_analysis(last_result)
+            _apply_all_analyses()
             win.destroy()
 
         btn_row = tk.Frame(win)
@@ -2638,9 +2818,7 @@ def main():
                     return
                 new_selected[panel] = chosen
             state["selected_params"] = new_selected
-            last_result = state.get("last_result")
-            if isinstance(last_result, dict):
-                _apply_analysis(last_result)
+            _apply_all_analyses()
             win.destroy()
 
         btn_row = tk.Frame(win)
@@ -2668,12 +2846,15 @@ def main():
             messagebox.showinfo("Add Parameter", "Load data first before adding a parameter plot.")
             return
 
-        hk_field_options = last_result.get("hk_field_options")
-        if not isinstance(hk_field_options, list):
-            hk_field_options = []
-        sci_field_options = last_result.get("sci_field_options")
-        if not isinstance(sci_field_options, list):
-            sci_field_options = []
+        results = state.get("results")
+        if not isinstance(results, list) or not results:
+            results = [last_result]
+        hk_field_options = sorted(
+            {name for result in results for name in result.get("hk_field_options", [])}
+        )
+        sci_field_options = sorted(
+            {name for result in results for name in result.get("sci_field_options", [])}
+        )
         if not hk_field_options and not sci_field_options:
             messagebox.showinfo("Add Parameter", "No numeric HK or SCI parameters found in the current data.")
             return
@@ -2738,18 +2919,23 @@ def main():
                 return
             source, field_name = visible_options[idx]
 
-            if source == "HK":
-                packets = last_result.get("hk_packets")
-                ts, vals = build_hk_field_series(packets if isinstance(packets, list) else [], field_name)
-            else:
-                packets = last_result.get("sci_packets")
-                ts, vals = build_sci_field_series(
-                    packets if isinstance(packets, list) else [],
-                    field_name,
-                    last_result.get("sci_datetimes"),
-                )
+            has_values = False
+            for result in results:
+                if source == "HK":
+                    packets = result.get("hk_packets")
+                    _times, vals = build_hk_field_series(packets if isinstance(packets, list) else [], field_name)
+                else:
+                    packets = result.get("sci_packets")
+                    _times, vals = build_sci_field_series(
+                        packets if isinstance(packets, list) else [],
+                        field_name,
+                        result.get("sci_datetimes"),
+                    )
+                if vals and np.any(np.isfinite(np.asarray(vals, dtype=float))):
+                    has_values = True
+                    break
 
-            if not vals or not np.any(np.isfinite(np.array(vals, dtype=float))):
+            if not has_values:
                 messagebox.showwarning("Add Parameter", f"{source} parameter {field_name} has no numeric samples.")
                 return
 
@@ -2761,10 +2947,7 @@ def main():
             if field_key not in custom_fields:
                 custom_fields.append(field_key)
 
-            _sync_custom_axes()
-            active_result = state.get("last_result")
-            if isinstance(active_result, dict):
-                _apply_analysis(active_result)
+            _apply_all_analyses()
             win.destroy()
 
         btn_row = tk.Frame(win)
@@ -2799,6 +2982,23 @@ def main():
         ),
     ) = plt.subplots(7, 1, figsize=(16, 21), sharex=True)
     fig.subplots_adjust(top=0.90, hspace=0.35)
+    primary_view = {
+        "fig": fig,
+        "axes": {
+            "temp": ax_temp,
+            "volt": ax_volt,
+            "err": ax_err,
+            "psu_ch3": ax_psu_ch3,
+            "psu_ch4": ax_psu_ch4,
+            "swir": ax_swir,
+            "mwir": ax_mwir,
+        },
+        "custom_axes": [],
+        "cid": None,
+        "pick_cid": None,
+        "click_handler": None,
+        "error_events": [],
+    }
 
     # Keep controls on a dedicated row below the title to avoid overlap.
     # Use darker borders and explicit text color so the buttons remain legible on
@@ -2844,6 +3044,8 @@ def main():
         "panel_visibility": {k: True for k in PANEL_ORDER},
         "selected_params": {k: set(v) for k, v in PARAM_OPTIONS.items()},
         "last_result": None,
+        "results": [],
+        "views": [primary_view],
         "custom_fields": [],
         "custom_axes": [],
         "replay_output_dir": Path("reports") / "acq_visual_replay",
@@ -3149,7 +3351,7 @@ def main():
 
             last_result = state.get("last_result")
             if isinstance(last_result, dict):
-                _apply_analysis(last_result)
+                _apply_all_analyses()
                 _install_replay_cursor(play=play and animation_step > 0)
             win.destroy()
 
@@ -3162,7 +3364,7 @@ def main():
             _clear_replay_cursor_artists()
             last_result = state.get("last_result")
             if isinstance(last_result, dict):
-                _apply_analysis(last_result)
+                _apply_all_analyses()
 
         btn_row = tk.Frame(frame)
         btn_row.grid(row=8, column=0, columnspan=2, pady=(6, 0), sticky="w")
@@ -3187,7 +3389,9 @@ def main():
             win.protocol("WM_DELETE_WINDOW", _close_and_cleanup)
             win.mainloop()
 
-    def _sync_custom_axes():
+    def _sync_custom_axes(view=None):
+        if view is None:
+            view = primary_view
         custom_fields = state.get("custom_fields")
         if not isinstance(custom_fields, list):
             custom_fields = []
@@ -3198,7 +3402,7 @@ def main():
             state["replay_extra_fields"] = replay_extra_fields
         combined_fields = [*replay_extra_fields, *custom_fields]
 
-        existing = state.get("custom_axes")
+        existing = view.get("custom_axes")
         if isinstance(existing, list):
             for _field, ax in existing:
                 try:
@@ -3208,9 +3412,13 @@ def main():
 
         n = len(combined_fields)
         if n == 0:
-            state["custom_axes"] = []
+            view["custom_axes"] = []
+            if view is primary_view:
+                state["custom_axes"] = []
             return
 
+        fig = view["fig"]
+        ax_mwir = view["axes"]["mwir"]
         panel_h = 0.085
         gap = 0.012
         bottom_start = 0.045
@@ -3219,10 +3427,24 @@ def main():
             y = bottom_start + (n - 1 - i) * (panel_h + gap)
             ax = fig.add_axes((0.08, y, 0.86, panel_h), sharex=ax_mwir)
             custom_axes.append((field, ax))
-        state["custom_axes"] = custom_axes
+        view["custom_axes"] = custom_axes
+        if view is primary_view:
+            state["custom_axes"] = custom_axes
 
-    def _apply_analysis(result):
-        state["last_result"] = result
+    def _apply_analysis(result, view=None):
+        if view is None:
+            view = primary_view
+        fig = view["fig"]
+        axes = view["axes"]
+        ax_temp = axes["temp"]
+        ax_volt = axes["volt"]
+        ax_err = axes["err"]
+        ax_psu_ch3 = axes["psu_ch3"]
+        ax_psu_ch4 = axes["psu_ch4"]
+        ax_swir = axes["swir"]
+        ax_mwir = axes["mwir"]
+        if view is primary_view:
+            state["last_result"] = result
         panel_visibility = state.get("panel_visibility")
         if not isinstance(panel_visibility, dict):
             panel_visibility = {k: True for k in PANEL_ORDER}
@@ -3238,8 +3460,8 @@ def main():
             state["sci_axis_display_mode"] = display_sci_axis_mode
         _update_sci_axis_button_label()
 
-        _sync_custom_axes()
-        custom_axes = state.get("custom_axes")
+        _sync_custom_axes(view)
+        custom_axes = view.get("custom_axes")
         if not isinstance(custom_axes, list):
             custom_axes = []
 
@@ -3304,18 +3526,20 @@ def main():
             state.get("replay_overlay"),
         )
 
-        cid = state.get("cid")
+        cid = view.get("cid")
         if isinstance(cid, int):
             fig.canvas.mpl_disconnect(cid)
-            state["cid"] = None
-        pick_cid = state.get("pick_cid")
+            view["cid"] = None
+        pick_cid = view.get("pick_cid")
         if isinstance(pick_cid, int):
             fig.canvas.mpl_disconnect(pick_cid)
-            state["pick_cid"] = None
-        state["click_handler"] = None
+            view["pick_cid"] = None
+        view["click_handler"] = None
 
         popup_events = [evt for evt in result["error_events"] if evt[1] or evt[2] or evt[3]]
-        state["error_events"] = result["error_events"]
+        view["error_events"] = result["error_events"]
+        if view is primary_view:
+            state["error_events"] = result["error_events"]
 
         click_axes = []
         if panel_visibility.get("temp", True):
@@ -3366,9 +3590,13 @@ def main():
         )
         # Matplotlib stores a weak reference to bound callback methods.  Keep
         # the handler itself alive for as long as this connection is active.
-        state["click_handler"] = hdlr
-        state["cid"] = fig.canvas.mpl_connect("button_press_event", hdlr.on_click)
-        state["pick_cid"] = fig.canvas.mpl_connect("pick_event", hdlr.on_pick)
+        view["click_handler"] = hdlr
+        view["cid"] = fig.canvas.mpl_connect("button_press_event", hdlr.on_click)
+        view["pick_cid"] = fig.canvas.mpl_connect("pick_event", hdlr.on_pick)
+        if view is primary_view:
+            state["click_handler"] = hdlr
+            state["cid"] = view["cid"]
+            state["pick_cid"] = view["pick_cid"]
         if popup_events:
             print(
                 "\nClick near red error lines for popup details, use the Errors button for full list,"
@@ -3383,7 +3611,63 @@ def main():
 
         fig.suptitle(_title_for_logs(result["valid_logs"]), fontsize=13, fontweight="bold", y=0.985)
         fig.canvas.draw_idle()
-        _install_replay_cursor(play=False)
+        if view is primary_view:
+            _install_replay_cursor(play=False)
+
+    def _create_plot_view():
+        view_fig, view_axes = plt.subplots(7, 1, figsize=(16, 21), sharex=True)
+        view_fig.subplots_adjust(top=0.90, hspace=0.35)
+        view = {
+            "fig": view_fig,
+            "axes": dict(
+                zip(
+                    ("temp", "volt", "err", "psu_ch3", "psu_ch4", "swir", "mwir"),
+                    view_axes,
+                )
+            ),
+            "custom_axes": [],
+            "cid": None,
+            "pick_cid": None,
+            "click_handler": None,
+            "error_events": [],
+        }
+        view_buttons = []
+        for x, label, callback, face, hover in (
+            (0.32, "Plots", _show_plot_selector, "#dfe7ff", "#bfd1ff"),
+            (0.44, "Params", _show_parameter_selector, "#dff7e6", "#b8ecc5"),
+        ):
+            button_ax = view_fig.add_axes((x, 0.92, 0.11, 0.024))
+            button = _make_legend_button(button_ax, label, face=face, hover=hover)
+            button.on_clicked(callback)
+            view_buttons.append(button)
+        view["buttons"] = view_buttons
+        view_fig.show()
+        return view
+
+    def _apply_all_analyses():
+        results = state.get("results")
+        views = state.get("views")
+        if not isinstance(results, list) or not isinstance(views, list):
+            return
+        for result, view in zip(results, views):
+            _apply_analysis(result, view)
+
+    def _set_analysis_results(results):
+        results = [result for result in results if isinstance(result, dict)]
+        if not results:
+            return
+
+        views = state["views"]
+        while len(views) > len(results):
+            view = views.pop()
+            if view is not primary_view:
+                plt.close(view["fig"])
+        while len(views) < len(results):
+            views.append(_create_plot_view())
+
+        state["results"] = results
+        state["last_result"] = results[0]
+        _apply_all_analyses()
 
     def _reload(_event=None):
         print("\n--- Reload ---")
@@ -3400,10 +3684,24 @@ def main():
             psu_log = None
             state["psu_log"] = None
 
-        result = _analyze(logs, psu_log, ob_logs)
-        if result is None:
+        rs422_logs = discover_rs422_logs(logs)
+        results = []
+        if rs422_logs:
+            for log_path in rs422_logs:
+                result = _analyze([log_path], psu_log)
+                if result is not None:
+                    results.append(result)
+            if ob_logs:
+                ob_result = _analyze([], psu_log, ob_logs)
+                if ob_result is not None:
+                    results.append(ob_result)
+        else:
+            result = _analyze([], psu_log, ob_logs)
+            if result is not None:
+                results.append(result)
+        if not results:
             return
-        _apply_analysis(result)
+        _set_analysis_results(results)
 
     def _open_rs422(_event=None):
         logs = state.get("rs422_logs")

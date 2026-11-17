@@ -486,6 +486,7 @@ def _verify_heater_transition(
 		mode_fields = ("MM", "MA") if heater == "mechanism" else ("DM", "DA")
 		if not any(bool(getattr(thrm, field, 0)) for field in mode_fields):
 			errors.append(f"{heater.title()} heater command is not reflected in THRM_STATUS")
+		ui_runtime_controller.verify_sci_toggle_off(hk, errors)
 		measured[f"{heater.title()} heater status"] = {
 			"HMS": getattr(thrm, "HMS", None),
 			"HDS": getattr(thrm, "HDS", None),

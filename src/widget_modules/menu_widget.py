@@ -353,7 +353,7 @@ def create_menu(
                         ).classes("w-full whitespace-nowrap rounded-full")
 
                         rs422_replay_speed = ui.select(
-                            {1.0: "1x", 5.0: "5x", 10.0: "10x"},
+                            {1.0: "1x", 5.0: "5x", 10.0: "10x", 50.0 :"50x", 100.0: "100x"},
                             value=10.0,
                             label="RS422 replay speed",
                         ).classes("w-full")

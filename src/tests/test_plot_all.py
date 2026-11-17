@@ -5,8 +5,33 @@ import pytest
 from analysis_modules.plot_all import (
     build_hk_motor_anchors,
     build_sci_temperature_series,
+    discover_rs422_logs,
     interpolate_mode0_sci_times,
 )
+
+
+def test_discover_rs422_logs_recursively_expands_folders_and_deduplicates(tmp_path):
+    root = tmp_path / "test_logs"
+    nested = root / "session_a" / "subfolder"
+    nested.mkdir(parents=True)
+    first_log = nested / "RS422if_session_a.log"
+    first_log.touch()
+    second_log = root / "session_b" / "RS422if_session_b.LOG"
+    second_log.parent.mkdir()
+    second_log.touch()
+    ignored_log = nested / "other.log"
+    ignored_log.touch()
+
+    result = discover_rs422_logs([root, first_log])
+
+    assert result == [first_log, second_log]
+
+
+def test_discover_rs422_logs_retains_directly_selected_nonstandard_log(tmp_path):
+    selected_log = tmp_path / "custom_name.txt"
+    selected_log.touch()
+
+    assert discover_rs422_logs([selected_log]) == [selected_log]
 
 
 def test_mode0_times_interpolate_from_hk_motor_positions():

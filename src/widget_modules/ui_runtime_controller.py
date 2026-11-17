@@ -2577,6 +2577,15 @@ def verify_heater_states(
     return states
 
 
+def verify_sci_toggle_off(latest_hk: Any, errors: list[str]) -> None:
+    if latest_hk is None:
+        return
+
+    thrm = getattr(latest_hk, "THRM_STATUS", None)
+    if thrm is not None and bool(getattr(thrm, "S", 0)):
+        errors.append(f"Sci Toggle is ON (THRM_STATUS.S={getattr(thrm, 'S', 0)}, expected 0)")
+
+
 # Central script runtime control (play / pause / abort)
 _SCRIPT_CONTROL = {
     "running": False,

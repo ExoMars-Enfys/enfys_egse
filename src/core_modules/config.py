@@ -26,7 +26,7 @@ MODEL_BITMAPS = {
     "FS": "110",
     "CMOD EGSE": "111",
 }
-DEFAULT_COM_PORT = 5
+DEFAULT_COM_PORT = 11
 DEFAULT_CMD_SPEED = "Fast"  # "Steady" or "Fast"
 EXP_MODEL_ID = 7
 

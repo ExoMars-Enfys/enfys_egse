@@ -63,6 +63,15 @@ def test_failed_result_without_error_output_still_pauses_as_failed(monkeypatch):
     pause.assert_called_once_with("State 5", errors=["Verification failed"], readings={})
 
 
+def test_sci_toggle_check_rejects_enabled_toggle():
+    errors = []
+    hk = SimpleNamespace(THRM_STATUS=SimpleNamespace(S=1))
+
+    urc.verify_sci_toggle_off(hk, errors)
+
+    assert errors == ["Sci Toggle is ON (THRM_STATUS.S=1, expected 0)"]
+
+
 @pytest.mark.parametrize("standby", [False, True])
 @pytest.mark.parametrize("failed", [False, True])
 def test_ret_report_collects_current_and_packet_results(monkeypatch, standby, failed):

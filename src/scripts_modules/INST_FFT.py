@@ -215,6 +215,7 @@ def run_fft(verification: bool = True) -> None:
                 if latest_psu is not None
                 else None
             )
+            ui_runtime_controller.verify_sci_toggle_off(latest_hk, errors)
             _pause_current_check("Heater config: mech ON, det OFF", errors, latest_hk, ch4_current_ma)
         ebtcs.en_mech_heater(interface, 0x0)
 
@@ -239,6 +240,7 @@ def run_fft(verification: bool = True) -> None:
                 if latest_psu is not None
                 else None
             )
+            ui_runtime_controller.verify_sci_toggle_off(latest_hk, errors)
             _pause_current_check("Heater config: mech OFF, det ON", errors, latest_hk, ch4_current_ma)
         ebtcs.en_det_heater(interface, 0x0)
 
@@ -277,6 +279,7 @@ def run_fft(verification: bool = True) -> None:
             if latest_psu is not None
             else None
         )
+        ui_runtime_controller.verify_sci_toggle_off(latest_hk, errors)
         _pause_current_check("Flight heater configuration", errors, latest_hk, ch4_current_ma)
     else:
         ui_runtime_controller.request_force_pause("Click to continue once ready.")
