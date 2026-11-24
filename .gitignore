@@ -2,6 +2,9 @@ __pycache__/
 logs/
 loggers/
 examples/
+plot_all_app/.venv/
+plot_all_app/build/
+plot_all_app/dist/
 .gitignore
 src/desktop_app.py
 src/widget_modules/hk_history_card_widget.py

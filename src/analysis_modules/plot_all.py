@@ -41,10 +41,9 @@ _reconfigure = getattr(sys.stdout, "reconfigure", None)
 if callable(_reconfigure):
     _reconfigure(encoding="utf-8", errors="replace")
 
-LOG_PATH = Path(
-    r"C:\Users\GK\OneDrive - University College London\General - Enfys - Shared\Test\EMC\Logs\2nd Week\RS422if_2026-05-13_13-23-35.log"
-)
+DEFAULT_LOG_DIRECTORY = Path.home()
 RS422_TIME_OFFSET_HOURS = 1.0
+_DATAPOINT_PICK_RADIUS_PX = 10
 
 
 def _parse_rs422_timestamp(line, offset):
@@ -1429,7 +1428,10 @@ class ClickHandler:
         if best is None:
             return False
 
-        _distance, label, raw_x, numeric_x, numeric_y = best
+        distance, label, raw_x, numeric_x, numeric_y = best
+        if distance > _DATAPOINT_PICK_RADIUS_PX:
+            return False
+
         if self.point_annotation is not None:
             try:
                 self.point_annotation.remove()
@@ -1496,10 +1498,10 @@ class ClickHandler:
             return
         self._last_mouse_event = event
 
-        if self._try_error_popup(event):
+        if self._show_nearest_datapoint(event):
             return
 
-        if self._show_nearest_datapoint(event):
+        if self._try_error_popup(event):
             return
 
         if event.inaxes not in (self.ax_swir, self.ax_mwir) or event.xdata is None:
@@ -2346,7 +2348,7 @@ def main():
     parser.add_argument("--rs422-offset-hours", type=float, default=RS422_TIME_OFFSET_HOURS)
     args = parser.parse_args()
     if args.rs422_log is None and not args.ob_log:
-        args.rs422_log = [LOG_PATH]
+        args.rs422_log = []
     elif args.rs422_log is None:
         args.rs422_log = []
 
@@ -2554,7 +2556,7 @@ def main():
         if owns_root:
             root = tk.Tk()
             root.withdraw()
-        first_path = Path(current[0]) if current else LOG_PATH
+        first_path = Path(current[0]) if current else DEFAULT_LOG_DIRECTORY
         initial_dir = first_path if first_path.is_dir() else first_path.parent
         try:
             folders = _select_multiple_folders(initial_dir, root.winfo_id())
@@ -2570,7 +2572,7 @@ def main():
         root = tk.Tk()
         root.withdraw()
         root.attributes("-topmost", True)
-        start_dir = str(current[0].parent if current else LOG_PATH.parent)
+        start_dir = str(current[0].parent if current else DEFAULT_LOG_DIRECTORY)
         try:
             chosen = filedialog.askopenfilenames(
                 title="Select OB HK, SCI, or PSU log (siblings load automatically)",
@@ -2589,7 +2591,7 @@ def main():
         root = tk.Tk()
         root.withdraw()
         root.attributes("-topmost", True)
-        start_dir = str(current.parent if current is not None else LOG_PATH.parent)
+        start_dir = str(current.parent if current is not None else DEFAULT_LOG_DIRECTORY)
         try:
             chosen = filedialog.askopenfilename(
                 title="Select PSU log",
@@ -3727,11 +3729,6 @@ def main():
         # Native OB selection should use its matching PSU log automatically;
         # the user can still override it afterwards with Open PSU.
         state["psu_log"] = None
-        # Do not keep the historical hard-coded RS422 default when the user
-        # explicitly switches to native OB logs.
-        rs_logs = state.get("rs422_logs")
-        if isinstance(rs_logs, list) and rs_logs == [LOG_PATH]:
-            state["rs422_logs"] = []
         print("Selected OB log input(s); matching HK/SCI/PSU siblings will be auto-discovered:")
         for p in chosen:
             print(f"  - {p}")

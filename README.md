@@ -127,10 +127,33 @@ Extra steps for EB mode:
 
 5. Select appropriate script and press play
 
+To replay an existing `RS422if_*.log` in the main NiceGUI plots, switch to EB
+mode, choose a replay speed, and press **Replay RS422 log**. Select the recording
+when prompted. Replay feeds its timestamped HK, POST, and SCI packets through the
+GUI telemetry pipeline and temporarily pauses normal RS422 log polling; it does
+not send instrument commands.
+
 Script Pause and voltage-check pause prompts hold only TCs sent by the running
 script. Manual commands (including Send SAFE TC), PSU controls and shutdown remain
 available while the script is paused. Sending a manual command does not resume
 the script; use Resume to continue or Abort to stop it.
+
+## Standalone Plot All executable
+
+Plot All can be built and distributed independently of the full EGSE. On Windows,
+with `uv` installed and Python 3.12 available, run this from the repository root:
+
+```powershell
+.\plot_all_app\build.ps1
+```
+
+The standalone executable is written to
+`plot_all_app\dist\Enfys Plot All.exe`. Launch it and select RS422 or native OB
+logs using the **Open RS422** or **Open OB** buttons. The build bundles Plot
+All's runtime dependencies, so recipients do not need to install Python or the
+EGSE. Build on Windows for Windows; an executable is platform-specific.
+The executable icon is `plot_all_app\assets\enfys.ico`; replace it with another
+Windows `.ico` file to rebrand the EXE, then rebuild.
 
 ## Shutting down the EGSE tools
 

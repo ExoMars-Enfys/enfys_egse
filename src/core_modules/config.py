@@ -26,7 +26,7 @@ MODEL_BITMAPS = {
     "FS": "110",
     "CMOD EGSE": "111",
 }
-DEFAULT_COM_PORT = 11
+DEFAULT_COM_PORT = 10
 DEFAULT_CMD_SPEED = "Fast"  # "Steady" or "Fast"
 EXP_MODEL_ID = 7
 
@@ -34,7 +34,7 @@ EXP_MODEL_ID = 7
 SHOW_MMS_TEST_TOOLS = False
 
 # PSU Config
-PSU_COM_PORT = 10
+PSU_COM_PORT = 8
 PSU_LOGGING_FREQ = 10  # in HZ
 
 # TEC current configuration used by FFT and power-state verification.

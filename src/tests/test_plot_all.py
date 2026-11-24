@@ -1,8 +1,13 @@
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
+import matplotlib.dates as mdates
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 import pytest
 
 from analysis_modules.plot_all import (
+    ClickHandler,
     build_hk_motor_anchors,
     build_sci_temperature_series,
     discover_rs422_logs,
@@ -113,3 +118,89 @@ def test_mode0_packet_ends_at_its_sat_timestamp():
     )
 
     assert result == [start, start + timedelta(seconds=5), start + timedelta(seconds=10)]
+
+
+def test_clicking_a_data_point_does_not_open_overlapping_error_popup():
+    timestamp = datetime(2026, 9, 24, 10, 0, 0)
+    x_value = mdates.date2num(timestamp)
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    ax = figure.subplots()
+    ax.scatter([x_value], [42], label="SWIR_LOW")
+    figure.canvas.draw()
+    click_x, click_y = ax.transData.transform((x_value, 42))
+    popup_calls = []
+    handler = ClickHandler(
+        [timestamp],
+        [timestamp],
+        "time",
+        [1000],
+        [42],
+        [43],
+        [44],
+        [45],
+        [46],
+        [47],
+        [(0, 0, 1, timestamp, 0x00)],
+        ax,
+        None,
+        [(timestamp, ["test error"], [], [])],
+        (ax,),
+    )
+    handler._show_error_popup = lambda *args: popup_calls.append(args)
+    event = SimpleNamespace(
+        button=1,
+        inaxes=ax,
+        x=click_x,
+        y=click_y,
+        xdata=x_value,
+        ydata=42,
+    )
+
+    handler.on_click(event)
+
+    assert handler.point_annotation is not None
+    assert popup_calls == []
+
+
+def test_clicking_away_from_data_point_still_opens_error_popup():
+    timestamp = datetime(2026, 9, 24, 10, 0, 0)
+    x_value = mdates.date2num(timestamp)
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    ax = figure.subplots()
+    ax.scatter([x_value], [42], label="SWIR_LOW")
+    figure.canvas.draw()
+    click_x, _ = ax.transData.transform((x_value, 42))
+    click_y = ax.bbox.y0 + ax.bbox.height * 0.9
+    popup_calls = []
+    handler = ClickHandler(
+        [timestamp],
+        [timestamp],
+        "time",
+        [1000],
+        [42],
+        [43],
+        [44],
+        [45],
+        [46],
+        [47],
+        [(0, 0, 1, timestamp, 0x00)],
+        ax,
+        None,
+        [(timestamp, ["test error"], [], [])],
+        (ax,),
+    )
+    handler._show_error_popup = lambda *args: popup_calls.append(args)
+    event = SimpleNamespace(
+        button=1,
+        inaxes=ax,
+        x=click_x,
+        y=click_y,
+        xdata=x_value,
+        ydata=43,
+    )
+
+    handler.on_click(event)
+
+    assert popup_calls == [(timestamp, ["test error"], [], [])]
