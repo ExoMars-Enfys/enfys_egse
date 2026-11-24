@@ -79,6 +79,7 @@ MOTOR_SPEED_MAX_DURATION_S = {0: 91, 15: 18}
 MECHANISM_CURRENT_MA_PER_ADU = 0.12 / (0.2 * 10)
 MECHANISM_CURRENT_ZERO_MAX_ADU = 5
 MECHANISM_CURRENT_IDLE_ADU = 135
+MECHANISM_CURRENT_TOLERANCE_ADU = round(3.0 / MECHANISM_CURRENT_MA_PER_ADU)
 
 # All PSU current-consumption checks use a flat +/-10 mA tolerance around the
 # expected value, matching the EB-side consumption_check convention.

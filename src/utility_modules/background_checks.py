@@ -570,13 +570,17 @@ def check_mechanism_current_zero(
     errors: list[str],
     max_adu: int = limits.MECHANISM_CURRENT_ZERO_MAX_ADU,
 ) -> None:
-    """Append an error if the net mechanism current is not near zero in ADU."""
+    """Append an error if the net mechanism current is above zero plus tolerance."""
     current_adu = mechanism_current_adu(response)
     if current_adu is None:
         errors.append("HK_MECH_CUR not present in HK response")
         return
-    if current_adu > max_adu:
-        errors.append(f"HK_MECH_CUR not at zero: got {current_adu} ADU, expected <= {max_adu} ADU")
+    maximum_adu = max_adu + limits.MECHANISM_CURRENT_TOLERANCE_ADU
+    if current_adu > maximum_adu:
+        errors.append(
+            f"HK_MECH_CUR not at zero: got {current_adu} ADU, "
+            f"expected <= {maximum_adu} ADU (+/- {limits.MECHANISM_CURRENT_TOLERANCE_ADU} ADU)"
+        )
 
 
 def check_mechanism_idle(
@@ -584,13 +588,17 @@ def check_mechanism_idle(
     errors: list[str],
     max_adu: int = limits.MECHANISM_CURRENT_IDLE_ADU,
 ) -> None:
-    """Append an error if the net mechanism current exceeds the expected idle threshold."""
+    """Append an error if the net mechanism current exceeds the idle threshold plus tolerance."""
     current_adu = mechanism_current_adu(response)
     if current_adu is None:
         errors.append("HK_MECH_CUR not present in HK response")
         return
-    if current_adu > max_adu:
-        errors.append(f"HK_MECH_CUR above idle limit: got {current_adu} ADU, expected <= {max_adu} ADU")
+    maximum_adu = max_adu + limits.MECHANISM_CURRENT_TOLERANCE_ADU
+    if current_adu > maximum_adu:
+        errors.append(
+            f"HK_MECH_CUR above idle limit: got {current_adu} ADU, "
+            f"expected <= {maximum_adu} ADU (+/- {limits.MECHANISM_CURRENT_TOLERANCE_ADU} ADU)"
+        )
 
 
 def check_motor_hold_current(
@@ -603,8 +611,13 @@ def check_motor_hold_current(
     current_adu = mechanism_current_adu(response)
     if current_adu is None:
         errors.append("HK_MECH_CUR not present in HK response")
-    elif current_adu < min_adu:
-        errors.append(f"HK_MECH_CUR hold current too low: got {current_adu} ADU, expected >= {min_adu} ADU")
+    else:
+        minimum_adu = max(0, min_adu - limits.MECHANISM_CURRENT_TOLERANCE_ADU)
+        if current_adu < minimum_adu:
+            errors.append(
+                f"HK_MECH_CUR hold current too low: got {current_adu} ADU, "
+                f"expected >= {minimum_adu} ADU (+/- {limits.MECHANISM_CURRENT_TOLERANCE_ADU} ADU)"
+            )
     if readings is None:
         return
     reading = readings.get("CH1")

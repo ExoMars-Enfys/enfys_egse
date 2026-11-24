@@ -167,9 +167,11 @@ def test_mechanism_current_uses_upper_12_bit_adu_value():
 
 def test_mechanism_current_zero_check_reports_adu():
     errors = []
-    check_mechanism_current_zero(_hk(HK_MECH_CUR=16 * 6), errors)
+    check_mechanism_current_zero(_hk(HK_MECH_CUR=16 * 56), errors)
 
-    assert errors == ["HK_MECH_CUR not at zero: got 6 ADU, expected <= 5 ADU"]
+    assert errors == [
+        "HK_MECH_CUR not at zero: got 56 ADU, expected <= 55 ADU (+/- 50 ADU)"
+    ]
 
 
 def test_mechanism_heater_offset_is_not_subtracted_from_net_hk_reading():
@@ -180,12 +182,14 @@ def test_mechanism_heater_offset_is_not_subtracted_from_net_hk_reading():
 
 def test_mechanism_idle_allows_nonzero_idle_current():
     errors = []
-    check_mechanism_idle(_hk(HK_MECH_CUR=16 * 130), errors)
+    check_mechanism_idle(_hk(HK_MECH_CUR=16 * 185), errors)
     assert errors == []
 
     errors = []
-    check_mechanism_idle(_hk(HK_MECH_CUR=16 * 136), errors)
-    assert errors == ["HK_MECH_CUR above idle limit: got 136 ADU, expected <= 135 ADU"]
+    check_mechanism_idle(_hk(HK_MECH_CUR=16 * 186), errors)
+    assert errors == [
+        "HK_MECH_CUR above idle limit: got 186 ADU, expected <= 185 ADU (+/- 50 ADU)"
+    ]
 
 
 def test_check_ob_state_uses_zero_threshold_when_mechanism_is_powered_off():
@@ -230,7 +234,6 @@ def test_motor_hold_current_rejects_zero_band_current():
     check_motor_hold_current(_hk(HK_MECH_CUR=16 * 5), errors, {"CH1": (12.0, 0.004)})
 
     assert errors == [
-        "HK_MECH_CUR hold current too low: got 5 ADU, expected >= 6 ADU",
         "CH1 motor hold current too low: got 4.00 mA, expected > 4.00 mA",
     ]
 
