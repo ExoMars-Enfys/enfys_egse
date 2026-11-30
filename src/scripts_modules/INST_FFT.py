@@ -389,14 +389,17 @@ def run_fft(verification: bool = True) -> None:
 
     # region Full Dark SCI Scan @-35oC
     # ?Set TEC setpoint to -35oC, enable detectors, and start acquisition
-    ebtcs.set_tec_setpoint(interface, 0x0, 0xC018)
+    ebtcs.set_tec_setpoint(interface, 0x0, config.TEC_SETPOINT)
     ebtcs.en_det_board(interface, 0x1)
     time.sleep(1)
     if verification:
         errors = []
         latest_hk = ebpu.get_latest_hk()
         if latest_hk is not None:
-            if hasattr(latest_hk, "TEC_SETPOINT") and getattr(latest_hk, "TEC_SETPOINT", None) != 0xC018:
+            if (
+                hasattr(latest_hk, "TEC_SETPOINT")
+                and getattr(latest_hk, "TEC_SETPOINT", None) != config.TEC_SETPOINT
+            ):
                 errors.append(f"TEC setpoint is not -35C (HK TEC_SETPOINT={getattr(latest_hk, 'TEC_SETPOINT', None)})")
         if errors:
             msg = "\n".join(errors)
@@ -505,14 +508,17 @@ def run_fft(verification: bool = True) -> None:
 
     ebtcs.set_tec_current(interface, 0x00, 0x000)
 
-    ebtcs.set_tec_setpoint(interface, 0x0, 0xC018)
+    ebtcs.set_tec_setpoint(interface, 0x0, config.TEC_SETPOINT)
     ebtcs.hk_request(interface, 0)
     time.sleep(3.5)
     if verification:
         errors = []
         latest_hk = ebpu.get_latest_hk()
         if latest_hk is not None:
-            if hasattr(latest_hk, "TEC_SETPOINT") and getattr(latest_hk, "TEC_SETPOINT", None) != 0xC018:
+            if (
+                hasattr(latest_hk, "TEC_SETPOINT")
+                and getattr(latest_hk, "TEC_SETPOINT", None) != config.TEC_SETPOINT
+            ):
                 errors.append(f"TEC setpoint is not -35C (HK TEC_SETPOINT={getattr(latest_hk, 'TEC_SETPOINT', None)})")
         if errors:
             msg = "\n".join(errors)

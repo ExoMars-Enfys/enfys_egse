@@ -24,7 +24,6 @@ PSU_VOLTAGE_TIMEOUT_S = 5.0
 TCS_COMMAND_SETTLE_S = 0.2
 INRUSH_CAPTURE_PROFILES = (("4 ms/div", 0.004), ("20 us/div", 0.00002))
 HEATER_CONFIGS = (0x00, 0x08A3, 0x0881, 0x08A3, 0x0881)
-TEC_SETPOINT_MINUS_35C = 0xC018
 HE_ACQ_CONFIG = (0x00, 0x00, 0x0000, 0x0000, 0x0000, 0x00, 0x00AE, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x02)
 _CONTINUED_AFTER_FAILURE = object()
 
@@ -540,12 +539,12 @@ def _verify_board_flag(
 
 def _verify_tec_setpoint(interface: Any) -> None:
 	sequence = ebpu.get_hk_sequence()
-	ebtcs.set_tec_setpoint(interface, 0x00, TEC_SETPOINT_MINUS_35C)
+	ebtcs.set_tec_setpoint(interface, 0x00, config.TEC_SETPOINT)
 	_request_hk_after_command(interface)
 	hk = ebpu.wait_for_fresh_hk(timeout=5.0, after_sequence=sequence)
 	actual = getattr(hk, "TEC_SETPOINT", None) if hk is not None else None
-	errors = [] if actual == TEC_SETPOINT_MINUS_35C else [
-		f"TEC_SETPOINT is {actual!r}; expected 0x{TEC_SETPOINT_MINUS_35C:04X}"
+	errors = [] if actual == config.TEC_SETPOINT else [
+		f"TEC_SETPOINT is {actual!r}; expected 0x{config.TEC_SETPOINT:04X}"
 	]
 	ui_runtime_controller.request_force_pause(
 		"HE acquisition - verify -35 C TEC setpoint",

@@ -40,6 +40,7 @@ PSU_LOGGING_FREQ = 10  # in HZ
 # TEC current configuration used by FFT and power-state verification.
 # Change these values together when a different TEC clamp is required.
 TEC_CURRENT_SETPOINT_ADU = 3550  # Commanded SET_TEC_CURRENT value (0x0E66)
+TEC_SETPOINT = 0xC018 #(-350C = 0xC018 - -65oC = 0xEEF7)
 TEC_EXPECTED_CURRENT_A = 0.90  # Expected measured EB_TEC_DRIVE_CURRENT, amps
 TEC_CURRENT_TOLERANCE_A = 0.05  # Allowed +/- current tolerance, amps
 
