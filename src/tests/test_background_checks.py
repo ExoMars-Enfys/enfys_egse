@@ -17,6 +17,7 @@ from utility_modules.background_checks import (
     check_science,
     check_motor_hold_current,
     check_motor_params,
+    check_ob_trps,
     check_ob_state,
     check_powered,
     check_thermal,
@@ -60,6 +61,27 @@ def test_boot_motor_params_are_not_treated_as_nominal():
 
     with pytest.raises(AssertionError, match=r"expected \(64, 0, 60, 8\)"):
         check_motor_params(response, (64, 0, 60, 8))
+
+
+def test_ob_trp_ranges_can_be_configured_per_board_and_motor():
+    response = _hk(
+        DIGITAL_TRP=100 << 4,
+        DETEC_TRP=101 << 4,
+        MECH_TRP=100 << 4,
+        MOTOR_TRP=100 << 4,
+    )
+    errors = []
+
+    check_ob_trps(
+        response,
+        errors,
+        lim_digital=(100, 100),
+        lim_detector=(100, 100),
+        lim_mechanism=(100, 100),
+        lim_motor=(99, 101),
+    )
+
+    assert errors == ["DET TRP not in bounds: got 101 ADU, expected 100 : 100 "]
 
 
 def test_check_hk_can_skip_repeat_logging(monkeypatch):

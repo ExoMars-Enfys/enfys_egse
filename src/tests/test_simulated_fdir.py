@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from core_modules import ob_config
+from core_modules import eb_config, ob_config
 from widget_modules import monitoring_limits
 from widget_modules import ui_runtime_controller as urc
 
@@ -141,28 +141,28 @@ def test_ob_fdir_parameter_limits_are_sourced_from_constants() -> None:
             ob_config.ALIM_1V5,
         ),
         "DIGITAL_BOARD_TRP": (
-            ob_config.WLIM_TPR_ADU,
-            ob_config.ALIM_TPR_ADU,
-            ob_config.WLIM_TPR,
-            ob_config.ALIM_TPR,
+            eb_config.WLIM_DIGITAL_BOARD_TPR_ADU,
+            eb_config.ALIM_DIGITAL_BOARD_TPR_ADU,
+            eb_config.WLIM_DIGITAL_BOARD_TPR,
+            eb_config.ALIM_DIGITAL_BOARD_TPR,
         ),
         "DETECTOR_BOARD_TRP": (
-            ob_config.WLIM_TPR_ADU,
-            ob_config.ALIM_TPR_ADU,
-            ob_config.WLIM_TPR,
-            ob_config.ALIM_TPR,
+            eb_config.WLIM_DETECTOR_BOARD_TPR_ADU,
+            eb_config.ALIM_DETECTOR_BOARD_TPR_ADU,
+            eb_config.WLIM_DETECTOR_BOARD_TPR,
+            eb_config.ALIM_DETECTOR_BOARD_TPR,
         ),
         "MECH_BOARD_TRP": (
-            ob_config.WLIM_TPR_ADU,
-            ob_config.ALIM_TPR_ADU,
-            ob_config.WLIM_TPR,
-            ob_config.ALIM_TPR,
+            eb_config.WLIM_MECHANISM_BOARD_TPR_ADU,
+            eb_config.ALIM_MECHANISM_BOARD_TPR_ADU,
+            eb_config.WLIM_MECHANISM_BOARD_TPR,
+            eb_config.ALIM_MECHANISM_BOARD_TPR,
         ),
         "MOTOR_TRP": (
-            ob_config.WLIM_TPR_ADU,
-            ob_config.ALIM_TPR_ADU,
-            ob_config.WLIM_TPR,
-            ob_config.ALIM_TPR,
+            eb_config.WLIM_MOTOR_TPR_ADU,
+            eb_config.ALIM_MOTOR_TPR_ADU,
+            eb_config.WLIM_MOTOR_TPR,
+            eb_config.ALIM_MOTOR_TPR,
         ),
     }
 

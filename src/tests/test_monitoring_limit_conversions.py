@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from importlib import reload
 
 import pytest
 
@@ -93,8 +94,14 @@ def test_linear_conversion_based_adu_limits_match_real_limits(
 @pytest.mark.parametrize(
     ("adu_bounds", "real_bounds", "tol"),
     [
-        (ob_config.WLIM_TPR_ADU, ob_config.WLIM_TPR, 0.2),
-        (ob_config.ALIM_TPR_ADU, ob_config.ALIM_TPR, 0.2),
+        (eb_config.WLIM_DIGITAL_BOARD_TPR_ADU, eb_config.WLIM_DIGITAL_BOARD_TPR, 0.2),
+        (eb_config.ALIM_DIGITAL_BOARD_TPR_ADU, eb_config.ALIM_DIGITAL_BOARD_TPR, 0.2),
+        (eb_config.WLIM_DETECTOR_BOARD_TPR_ADU, eb_config.WLIM_DETECTOR_BOARD_TPR, 0.2),
+        (eb_config.ALIM_DETECTOR_BOARD_TPR_ADU, eb_config.ALIM_DETECTOR_BOARD_TPR, 0.2),
+        (eb_config.WLIM_MECHANISM_BOARD_TPR_ADU, eb_config.WLIM_MECHANISM_BOARD_TPR, 0.2),
+        (eb_config.ALIM_MECHANISM_BOARD_TPR_ADU, eb_config.ALIM_MECHANISM_BOARD_TPR, 0.2),
+        (eb_config.WLIM_MOTOR_TPR_ADU, eb_config.WLIM_MOTOR_TPR, 0.2),
+        (eb_config.ALIM_MOTOR_TPR_ADU, eb_config.ALIM_MOTOR_TPR, 0.2),
     ],
 )
 def test_ob_thermistor_adu_limits_match_real_limits(
@@ -173,11 +180,17 @@ def test_metrics_specs_are_wired_to_reference_limit_constants() -> None:
     assert ob_specs["1v5"].bounds_adu == ob_config.WLIM_1V5_ADU
     assert ob_specs["1v5"].alarm_bounds_adu == ob_config.ALIM_1V5_ADU
 
-    for key in ("dig", "det", "mech", "mtr"):
-        assert ob_specs[key].bounds == ob_config.WLIM_TPR
-        assert ob_specs[key].alarm_bounds == ob_config.ALIM_TPR
-        assert ob_specs[key].bounds_adu == ob_config.WLIM_TPR_ADU
-        assert ob_specs[key].alarm_bounds_adu == ob_config.ALIM_TPR_ADU
+    expected_trp_limits = {
+        "dig": "DIGITAL_BOARD_TPR",
+        "det": "DETECTOR_BOARD_TPR",
+        "mech": "MECHANISM_BOARD_TPR",
+        "mtr": "MOTOR_TPR",
+    }
+    for metric_key, prefix in expected_trp_limits.items():
+        assert ob_specs[metric_key].bounds == getattr(eb_config, f"WLIM_{prefix}")
+        assert ob_specs[metric_key].alarm_bounds == getattr(eb_config, f"ALIM_{prefix}")
+        assert ob_specs[metric_key].bounds_adu == getattr(eb_config, f"WLIM_{prefix}_ADU")
+        assert ob_specs[metric_key].alarm_bounds_adu == getattr(eb_config, f"ALIM_{prefix}_ADU")
 
 
 def test_mechanism_current_metric_decodes_packed_raw_value() -> None:
@@ -239,10 +252,54 @@ def test_ob_mms_limit_mapping_uses_correct_fpga_rails() -> None:
 
     assert limits["ob_fpga_core_v"] == ob_config.ALIM_1V5
     assert limits["ob_fpga_io_v"] == ob_config.ALIM_3V3
-    assert limits["ob_digital_trp"] == ob_config.ALIM_TPR
-    assert limits["ob_detector_trp"] == ob_config.ALIM_TPR
-    assert limits["ob_mechanism_trp"] == ob_config.ALIM_TPR
-    assert limits["ob_motor_trp"] == ob_config.ALIM_TPR
+    assert limits["ob_digital_trp"] == eb_config.ALIM_DIGITAL_BOARD_TPR
+    assert limits["ob_detector_trp"] == eb_config.ALIM_DETECTOR_BOARD_TPR
+    assert limits["ob_mechanism_trp"] == eb_config.ALIM_MECHANISM_BOARD_TPR
+    assert limits["ob_motor_trp"] == eb_config.ALIM_MOTOR_TPR
+
+
+def test_ob_trp_fdir_limits_are_independently_configurable(monkeypatch):
+    unique_bounds = {
+        "DIGITAL_BOARD_TPR": ((-10, 10), (-20, 20), (100, 200), (50, 250)),
+        "DETECTOR_BOARD_TPR": ((-11, 11), (-21, 21), (101, 201), (51, 251)),
+        "MECHANISM_BOARD_TPR": ((-12, 12), (-22, 22), (102, 202), (52, 252)),
+        "MOTOR_TPR": ((-13, 13), (-23, 23), (103, 203), (53, 253)),
+    }
+    limit_keys = {
+        "DIGITAL_BOARD_TPR": "ob_digital_trp",
+        "DETECTOR_BOARD_TPR": "ob_detector_trp",
+        "MECHANISM_BOARD_TPR": "ob_mechanism_trp",
+        "MOTOR_TPR": "ob_motor_trp",
+    }
+
+    try:
+        with monkeypatch.context() as config_patch:
+            for prefix, (warning_real, alarm_real, warning_adu, alarm_adu) in unique_bounds.items():
+                config_patch.setattr(eb_config, f"WLIM_{prefix}", warning_real)
+                config_patch.setattr(eb_config, f"ALIM_{prefix}", alarm_real)
+                config_patch.setattr(eb_config, f"WLIM_{prefix}_ADU", warning_adu)
+                config_patch.setattr(eb_config, f"ALIM_{prefix}_ADU", alarm_adu)
+            reload(ml)
+
+            for prefix, key in limit_keys.items():
+                spec = ml.get_limit(key)
+                warning_real, alarm_real, warning_adu, alarm_adu = unique_bounds[prefix]
+                assert spec.warning_real == warning_real
+                assert spec.alarm_real == alarm_real
+                assert spec.warning_adu == warning_adu
+                assert spec.alarm_adu == alarm_adu
+    finally:
+        reload(ml)
+
+
+def test_ob_trp_temperature_limits_match_between_ob_and_eb_configs():
+    for prefix in ("DIGITAL_BOARD_TPR", "DETECTOR_BOARD_TPR", "MECHANISM_BOARD_TPR", "MOTOR_TPR"):
+        for level in ("WLIM", "ALIM"):
+            for suffix in ("", "_ADU"):
+                name = f"{level}_{prefix}{suffix}"
+                assert getattr(ob_config, name) == getattr(eb_config, name)
+        name = f"LIM_{prefix}_ADU"
+        assert getattr(ob_config, name) == getattr(eb_config, name)
 
 
 @pytest.mark.parametrize(

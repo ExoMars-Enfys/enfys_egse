@@ -349,13 +349,20 @@ def build_ui(
                     state["mode_change_resetters"].append(state["eb_metrics_card"].set_no_data)
                     state["mode_change_resetters"].append(state["ob_metrics_card"].set_no_data)
                     # Add right drawer content here as needed
-                trp_limits = monitoring_limits.get_limit("ob_trp")
+                trp_limit_specs = [
+                    ("DIG TRP", "ob_digital_trp", monitoring_limits.get_limit("ob_digital_trp")),
+                    ("DET TRP", "ob_detector_trp", monitoring_limits.get_limit("ob_detector_trp")),
+                    ("MECH TRP", "ob_mechanism_trp", monitoring_limits.get_limit("ob_mechanism_trp")),
+                    ("MTR TRP", "ob_motor_trp", monitoring_limits.get_limit("ob_motor_trp")),
+                ]
+                science_temp_limits = monitoring_limits.get_limit("ob_science_temp")
                 ob_3v3_limits = monitoring_limits.get_limit("ob_3v3")
                 ob_1v5_limits = monitoring_limits.get_limit("ob_1v5")
                 eb_3v3_limits = monitoring_limits.get_limit("eb_3v3")
+                trp_limit_keys = tuple(key for _, key, _ in trp_limit_specs)
                 trp_display_limits = {
-                    "REAL": monitoring_limits.recommended_plot_limits(("ob_trp",), "REAL", minimum_padding=5.0),
-                    "ADU": monitoring_limits.recommended_plot_limits(("ob_trp",), "ADU"),
+                    "REAL": monitoring_limits.recommended_plot_limits(trp_limit_keys, "REAL", minimum_padding=5.0),
+                    "ADU": monitoring_limits.recommended_plot_limits(trp_limit_keys, "ADU"),
                 }
                 voltage_display_limits = {
                     "REAL": monitoring_limits.recommended_plot_limits(
@@ -365,8 +372,6 @@ def build_ui(
                 }
 
                 with ui.row().classes("w-full gap-4 items-stretch min-w-0"):
-                    # Warning/alarm lines use one shared band for all four
-                    # thermistors because their limits are identical.
                     trp_card = plot_widget.create_plot_card(
                         "Thermistors",
                         series=[
@@ -382,11 +387,19 @@ def build_ui(
                         y_limits=trp_display_limits["REAL"],
                         display_limits=trp_display_limits,
                         limit_bands=[
+                            *[
+                                plot_widget.LimitBandConfig(
+                                    label=label,
+                                    warning_limits={"*": spec.warning_by_display()},
+                                    alarm_limits={"*": spec.alarm_by_display()},
+                                )
+                                for label, _, spec in trp_limit_specs
+                            ],
                             plot_widget.LimitBandConfig(
-                                label="TRP shared",
-                                warning_limits={"*": trp_limits.warning_by_display()},
-                                alarm_limits={"*": trp_limits.alarm_by_display()},
-                            )
+                                label="Science temperature",
+                                warning_limits={"*": science_temp_limits.warning_by_display()},
+                                alarm_limits={"*": science_temp_limits.alarm_by_display()},
+                            ),
                         ],
                         show_toggles=True,
                     )

@@ -15,7 +15,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from core_modules import egse_config
+from core_modules import eb_config, egse_config
 from core_modules import ob_config as limits
 from utility_modules import eb_packet_utility, hk_conversions, psu, tc
 from utility_modules.send_cmd import cmd_repeat as repeat
@@ -419,44 +419,26 @@ def check_ob_V_rails(
 def check_ob_trps(
     response: Any,
     errors: list[str],
-    lim_trp_pcb: tuple[int, int] = limits.LIM_TPR_ADU_PCB,
-    lim_trp_mtr: tuple[int, int] = limits.LIM_TPR_ADU_MTR,
+    lim_digital: tuple[int, int] = eb_config.LIM_DIGITAL_BOARD_TPR_ADU,
+    lim_detector: tuple[int, int] = eb_config.LIM_DETECTOR_BOARD_TPR_ADU,
+    lim_mechanism: tuple[int, int] = eb_config.LIM_MECHANISM_BOARD_TPR_ADU,
+    lim_motor: tuple[int, int] = eb_config.LIM_MOTOR_TPR_ADU,
 ) -> None:
-    """Append an error if the HK ob Voltages are not in bounds."""
-    lim_trp_pcb_min, lim_trp_pcb_max = lim_trp_pcb
-    lim_trp_mtr_min, lim_trp_mtr_max = lim_trp_mtr
-
-    dig_trp = getattr(response, "DIGITAL_TRP", None)
-    det_trp = getattr(response, "DETEC_TRP", None)
-    mech_trp = getattr(response, "MECH_TRP", None)
-    mtr_trp = getattr(response, "MOTOR_TRP", None)
-    if dig_trp is None:
-        errors.append("DIG TRP not present in HK response")
-        return
-    if (dig_trp >> 4) < lim_trp_pcb_min or (dig_trp >> 4) > lim_trp_pcb_max:
-        errors.append(f"DIG TRP not in bounds: got {dig_trp >> 4} ADU, expected {lim_trp_pcb_min} : {lim_trp_pcb_max} ")
-
-    if det_trp is None:
-        errors.append("DET TRP not present in HK response")
-        return
-    if (det_trp >> 4) < lim_trp_pcb_min or (det_trp >> 4) > lim_trp_pcb_max:
-        errors.append(f"DET TRP not in bounds: got {det_trp >> 4} ADU, expected {lim_trp_pcb_min} : {lim_trp_pcb_max} ")
-
-    if mech_trp is None:
-        errors.append("MECH TRP not present in HK response")
-        return
-    if (mech_trp >> 4) < lim_trp_pcb_min or (mech_trp >> 4) > lim_trp_pcb_max:
-        errors.append(
-            f"MECH TRP not in bounds: got {mech_trp >> 4} ADU, expected {lim_trp_pcb_min} : {lim_trp_pcb_max} "
-        )
-
-    if mtr_trp is None:
-        errors.append("MOTOR TRP not present in HK response")
-        return
-    if (mtr_trp >> 4) < lim_trp_mtr_min or (mtr_trp >> 4) > lim_trp_mtr_max:
-        errors.append(
-            f"MOTOR TRP not in bounds: got {mtr_trp >> 4} ADU, expected {lim_trp_mtr_min} : {lim_trp_mtr_max} "
-        )
+    """Append an error when any individual OB TRP is outside its configured range."""
+    for field, label, bounds in (
+        ("DIGITAL_TRP", "DIG", lim_digital),
+        ("DETEC_TRP", "DET", lim_detector),
+        ("MECH_TRP", "MECH", lim_mechanism),
+        ("MOTOR_TRP", "MOTOR", lim_motor),
+    ):
+        raw = getattr(response, field, None)
+        if raw is None:
+            errors.append(f"{label} TRP not present in HK response")
+            return
+        low, high = bounds
+        adu = raw >> 4
+        if adu < low or adu > high:
+            errors.append(f"{label} TRP not in bounds: got {adu} ADU, expected {low} : {high} ")
 
 
 def check_thermal(response: Any, command: tuple[bool, bool, bool, bool, bool]) -> None:

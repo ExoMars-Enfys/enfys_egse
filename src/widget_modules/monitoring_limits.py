@@ -149,17 +149,26 @@ MONITORING_LIMITS: dict[str, MonitoringLimit] = {
     # Standalone OB analogue housekeeping
     "ob_3v3": _full_limit("ob_3v3", "V", "3V3", ob_config),
     "ob_1v5": _full_limit("ob_1v5", "V", "1V5", ob_config),
-    "ob_trp": _full_limit("ob_trp", "°C", "TPR", ob_config),
+    "ob_digital_trp": _full_limit("ob_digital_trp", "°C", "DIGITAL_BOARD_TPR", eb_config),
+    "ob_detector_trp": _full_limit("ob_detector_trp", "°C", "DETECTOR_BOARD_TPR", eb_config),
+    "ob_mechanism_trp": _full_limit("ob_mechanism_trp", "°C", "MECHANISM_BOARD_TPR", eb_config),
+    "ob_motor_trp": _full_limit("ob_motor_trp", "°C", "MOTOR_TPR", eb_config),
+    "ob_science_temp": MonitoringLimit(
+        key="ob_science_temp",
+        unit="°C",
+        warning_real=_config_pair(ob_config, "WLIM_SCIENCE_TEMPERATURE"),
+        alarm_real=_config_pair(ob_config, "ALIM_SCIENCE_TEMPERATURE"),
+    ),
 }
 
 
 OB_FDIR_PARAMETERS: tuple[ObFdirParameter, ...] = (
     ObFdirParameter("FPGA I/O power supply", "HK_V_3V3", "FPGA_IO_POWER_SUPPLY", "ob_3v3"),
     ObFdirParameter("FPGA core power supply", "HK_V_1V5", "FPGA_CORE_POWER_SUPPLY", "ob_1v5"),
-    ObFdirParameter("Digital board TRP", "DIGITAL_TRP", "DIGITAL_BOARD_TRP", "ob_trp"),
-    ObFdirParameter("Detector board TRP", "DETEC_TRP", "DETECTOR_BOARD_TRP", "ob_trp"),
-    ObFdirParameter("Mechanism board TRP", "MECH_TRP", "MECH_BOARD_TRP", "ob_trp"),
-    ObFdirParameter("Motor TRP", "MOTOR_TRP", "MOTOR_TRP", "ob_trp"),
+    ObFdirParameter("Digital board TRP", "DIGITAL_TRP", "DIGITAL_BOARD_TRP", "ob_digital_trp"),
+    ObFdirParameter("Detector board TRP", "DETEC_TRP", "DETECTOR_BOARD_TRP", "ob_detector_trp"),
+    ObFdirParameter("Mechanism board TRP", "MECH_TRP", "MECH_BOARD_TRP", "ob_mechanism_trp"),
+    ObFdirParameter("Motor TRP", "MOTOR_TRP", "MOTOR_TRP", "ob_motor_trp"),
 )
 
 
@@ -197,10 +206,10 @@ def mms_alarm_limits() -> dict[str, Bounds]:
         "eb_tec_rail_v": _required(get_limit("eb_tec_rail").alarm_real, "eb_tec_rail", "alarm REAL"),
         "ob_fpga_core_v": _required(get_limit("ob_1v5").alarm_real, "ob_1v5", "alarm REAL"),
         "ob_fpga_io_v": _required(get_limit("ob_3v3").alarm_real, "ob_3v3", "alarm REAL"),
-        "ob_digital_trp": _required(get_limit("ob_trp").alarm_real, "ob_trp", "alarm REAL"),
-        "ob_detector_trp": _required(get_limit("ob_trp").alarm_real, "ob_trp", "alarm REAL"),
-        "ob_mechanism_trp": _required(get_limit("ob_trp").alarm_real, "ob_trp", "alarm REAL"),
-        "ob_motor_trp": _required(get_limit("ob_trp").alarm_real, "ob_trp", "alarm REAL"),
+        "ob_digital_trp": _required(get_limit("ob_digital_trp").alarm_real, "ob_digital_trp", "alarm REAL"),
+        "ob_detector_trp": _required(get_limit("ob_detector_trp").alarm_real, "ob_detector_trp", "alarm REAL"),
+        "ob_mechanism_trp": _required(get_limit("ob_mechanism_trp").alarm_real, "ob_mechanism_trp", "alarm REAL"),
+        "ob_motor_trp": _required(get_limit("ob_motor_trp").alarm_real, "ob_motor_trp", "alarm REAL"),
     }
 
 

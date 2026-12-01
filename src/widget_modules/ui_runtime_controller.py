@@ -2312,7 +2312,7 @@ def perform_hk_check(hk: Any = None, post: Any = None, hk_type: str = "hk") -> d
                 ("TM_5V", tm_5v, eb_config.WLIM_EB_5V, "V"),
                 ("TM_3V3", tm_3v3, eb_config.WLIM_EB_3V3, "V"),
                 ("EB_PROCESSOR_TEMP", eb_processor_temp, eb_config.WLIM_EB_MCU_INTERNAL_TEMP, "C"),
-                ("TEC_DETECTOR_TEMP", tec_detector_temp, ob_config.WLIM_TPR, "C"),
+                ("TEC_DETECTOR_TEMP", tec_detector_temp, ob_config.WLIM_SCIENCE_TEMPERATURE, "C"),
             )
             diagnostics = []
             for field, actual, expected_range, unit in post_engineering_values:
