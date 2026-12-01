@@ -2390,6 +2390,51 @@ def perform_homing_check_sync(homing_timeout_s: float = 90) -> None:
         time.sleep(1)  # Sleep briefly to avoid busy-waiting
 
 
+def perform_park_check_sync(park_timeout_s: float = 90, after_hk_sequence: int | None = None) -> None:
+    """Wait for fresh HK telemetry to confirm that the mechanism is parked."""
+    start_time = time.monotonic()
+    sequence = eb_packet_utility.get_hk_sequence() if after_hk_sequence is None else int(after_hk_sequence)
+    info_log.debug("Starting park wait loop for MECHANISM_PARKED flag...")
+    progress = ProgressNotifier(f"Park wait: 0s / {park_timeout_s:.0f}s")
+
+    while True:
+        if is_aborted():
+            info_log.warning("Park wait aborted by user.")
+            progress.finish()
+            notify_negative("Parking check aborted by user.")
+            raise RuntimeError("Parking check aborted by user.")
+
+        remaining = park_timeout_s - (time.monotonic() - start_time)
+        if remaining <= 0:
+            info_log.error(
+                "Timeout waiting for MECHANISM_PARKED flag in HK telemetry (waited %ss)",
+                park_timeout_s,
+            )
+            progress.finish()
+            notify_negative("Timeout waiting for MECHANISM_PARKED flag in HK telemetry.")
+            raise TimeoutError("Timeout waiting for MECHANISM_PARKED flag in HK telemetry.")
+
+        latest_hk = wait_for_fresh_hk(timeout=min(1.0, remaining), after_sequence=sequence)
+        if latest_hk is not None:
+            sequence = eb_packet_utility.get_hk_sequence()
+            instr_status_flags = getattr(latest_hk, "INSTR_STATUS_FLAGS", None)
+            parked = getattr(instr_status_flags, "MECHANISM_PARKED", None)
+            if parked is None:
+                raw_flags = getattr(latest_hk, "INSTRUMENT_STATUS_FLAGS", None)
+                if raw_flags is not None:
+                    try:
+                        parked = (int(raw_flags) >> 11) & 0x1
+                    except (TypeError, ValueError):
+                        parked = None
+
+            if parked is not None and int(parked) == 1:
+                info_log.info("MECHANISM_PARKED detected in HK.")
+                progress.finish()
+                return
+
+        progress.update(f"Park wait: {time.monotonic() - start_time:.0f}s / {park_timeout_s:.0f}s")
+
+
 # endregion
 
 

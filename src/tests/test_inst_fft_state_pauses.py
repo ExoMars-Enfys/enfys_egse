@@ -72,6 +72,29 @@ def test_sci_toggle_check_rejects_enabled_toggle():
     assert errors == ["Sci Toggle is ON (THRM_STATUS.S=1, expected 0)"]
 
 
+@pytest.mark.parametrize(
+    "hk",
+    [
+        SimpleNamespace(INSTR_STATUS_FLAGS=SimpleNamespace(MECHANISM_PARKED=1)),
+        SimpleNamespace(INSTRUMENT_STATUS_FLAGS=1 << 11),
+    ],
+)
+def test_park_check_waits_for_fresh_parked_flag(monkeypatch, hk):
+    sequence = 21
+    wait_for_hk = Mock(return_value=hk)
+    progress = SimpleNamespace(finish=Mock(), update=Mock())
+    monkeypatch.setattr(urc, "is_aborted", lambda: False)
+    monkeypatch.setattr(urc.eb_packet_utility, "get_hk_sequence", lambda: sequence + 1)
+    monkeypatch.setattr(urc, "wait_for_fresh_hk", wait_for_hk)
+    monkeypatch.setattr(urc, "ProgressNotifier", lambda _message: progress)
+
+    urc.perform_park_check_sync(after_hk_sequence=sequence)
+
+    wait_for_hk.assert_called_once()
+    assert wait_for_hk.call_args.kwargs["after_sequence"] == sequence
+    progress.finish.assert_called_once()
+
+
 @pytest.mark.parametrize("standby", [False, True])
 @pytest.mark.parametrize("failed", [False, True])
 def test_ret_report_collects_current_and_packet_results(monkeypatch, standby, failed):
@@ -269,6 +292,9 @@ def test_state7_window_uses_median_of_moving_psu_samples(monkeypatch):
 @pytest.mark.parametrize("verification", [False, True])
 def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
     pauses = []
+    park_events = []
+    acquisition_events = []
+    confirmation_calls = []
     hk = SimpleNamespace(
         CURRENT_OPERATING_STATE=5,
         EB_TEC_DRIVE_CURRENT=0,
@@ -295,6 +321,7 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
     ):
         monkeypatch.setattr(fft.ebtcs, command, Mock())
 
+    monkeypatch.setattr(fft.ebtcs, "acquisition", lambda *_args: acquisition_events.append("acquisition"))
     def set_tec_current(_interface, _mode, current):
         hk.EB_TEC_DRIVE_CURRENT = current
 
@@ -311,7 +338,15 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
     monkeypatch.setattr(config, "TEC_CURRENT_TOLERANCE_A", 0.01)
     monkeypatch.setattr(urc, "abortible_sleep", Mock())
     monkeypatch.setattr(urc, "perform_homing_check_sync", Mock())
-    monkeypatch.setattr(urc, "request_repeat_acquisition", lambda _label: False)
+    monkeypatch.setattr(fft.ebtcs, "ob_park", lambda *_args: park_events.append("park"))
+    park_check = Mock(side_effect=lambda **_kwargs: park_events.append("check"))
+    monkeypatch.setattr(urc, "perform_park_check_sync", park_check)
+
+    def request_repeat(_label):
+        park_events.append("repeat")
+        return False
+
+    monkeypatch.setattr(urc, "request_repeat_acquisition", request_repeat)
     monkeypatch.setattr(urc, "notify_script_done", Mock())
     monkeypatch.setattr(urc, "consumption_check", lambda *_args: 123.0)
     monkeypatch.setattr(
@@ -319,11 +354,19 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
         "handle_script_check_failure",
         Mock(side_effect=AssertionError("State failures must use the structured pause")),
     )
-    monkeypatch.setattr(
-        urc,
-        "request_force_pause",
-        lambda label, **kwargs: pauses.append((label, kwargs)),
-    )
+
+    def record_pause(label="", **kwargs):
+        pauses.append((label, kwargs))
+        acquisition_events.append(("pause", label))
+
+    monkeypatch.setattr(urc, "request_force_pause", record_pause)
+
+    def request_confirmation(message, **kwargs):
+        confirmation_calls.append((message, kwargs))
+        acquisition_events.append("confirmation")
+        return True
+
+    monkeypatch.setattr(urc, "request_confirmation", request_confirmation)
 
     def verify(*args, readings, errors_out, **kwargs):
         readings["PSU_EB_I (mA)"] = 123.0
@@ -335,6 +378,15 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
 
     fft.run_fft(verification=verification)
 
+    first_acquisition_index = acquisition_events.index("acquisition")
+    assert acquisition_events[first_acquisition_index - 1] == "confirmation"
+    assert acquisition_events.index(("pause", "1st Dark Scan. Click to continue once ready.")) < first_acquisition_index
+    assert confirmation_calls == [
+        ("", {"title": "", "confirm_label": "Continue", "cancel_label": "Abort"})
+    ]
+    assert park_events == ["park", "check", "repeat"] * 3
+    assert park_check.call_count == 3
+    assert all(call.kwargs["after_hk_sequence"] == 10 for call in park_check.call_args_list)
     reports = {label: report for label, report in pauses if "errors" in report}
     if not verification:
         assert reports == {}
