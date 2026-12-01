@@ -6,7 +6,7 @@ from typing import Any
 
 from nicegui import ui
 
-from core_modules import constants as const
+from core_modules import egse_config
 from core_modules import tmstruct
 
 from . import plot_widget
@@ -101,9 +101,9 @@ def create_hk_parameter_explorer(state: dict[str, Any], palette: dict[str, str])
         batch_count = 0
         max_batch = 20  # Process up to 20 packets per call
 
-        while batch_count < max_batch and not const.hk_explorer_queue.empty():
+        while batch_count < max_batch and not egse_config.hk_explorer_queue.empty():
             try:
-                hk_data = const.hk_explorer_queue.get_nowait()
+                hk_data = egse_config.hk_explorer_queue.get_nowait()
             except Exception:
                 break
 

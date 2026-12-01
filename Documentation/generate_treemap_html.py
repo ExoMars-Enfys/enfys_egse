@@ -73,8 +73,9 @@ def render_details(modules):
 
 
 def main():
-    meta_path = Path(__file__).parent / "Documentation" / "module_metadata.json"
-    out_path = Path(__file__).parent / "Documentation" / "INTERACTIVE_MODULE_TREEMAP.html"
+    docs_dir = Path(__file__).resolve().parent
+    meta_path = docs_dir / "module_metadata.json"
+    out_path = docs_dir / "INTERACTIVE_MODULE_TREEMAP.html"
     meta = load_metadata(meta_path)
     modules = meta["modules"]
     pkgs = group_by_package(modules)

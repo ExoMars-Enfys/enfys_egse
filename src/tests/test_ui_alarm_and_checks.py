@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core_modules import config
+from core_modules import eb_config
 from widget_modules import ui_runtime_controller as urc
 
 
@@ -337,7 +337,7 @@ def _valid_post(**overrides) -> SimpleNamespace:
         "POST_ERROR_FLAGS": 0,
         "NUM_BAD_FLASH_BLOCKS": 0,
         "NUM_BAD_SRAM_BLOCKS": 0,
-        **config.POST_EXPECTED_CRC,
+        **eb_config.POST_EXPECTED_CRC,
     }
     values.update(overrides)
     return SimpleNamespace(**values)

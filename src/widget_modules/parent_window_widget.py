@@ -12,7 +12,7 @@ import widget_modules.ui_runtime_controller as ui_runtime_controller
 
 # Local modules
 # core
-from core_modules import constants as const
+from core_modules import egse_config
 
 # utilities
 from utility_modules import (
@@ -47,7 +47,7 @@ _CSS_PATH = _RSRC_DIR / "guimasterconfig.css"
 
 def build_ui(
     *,
-    default_mode: str = const.DEFAULT_STARTUP_MODE,
+    default_mode: str = egse_config.DEFAULT_STARTUP_MODE,
     psu_port: Any = None,
     psu_lock: Any = None,
     ob_port: Any = None,
@@ -125,7 +125,7 @@ def build_ui(
             "tec_shutdown_requested": False,
             "ob5v_disable_requested": False,
             "last_error": None,
-            # Every safety threshold is sourced from core_modules.constants
+            # Safety thresholds are sourced from the EB and OB config modules.
             # through the shared monitoring limit registry.
             "limits": monitoring_limits.mms_alarm_limits(),
         },
@@ -606,13 +606,13 @@ def build_ui(
 
         poll_psu = ui_runtime_controller.create_poll_psu(
             state=state,
-            const=const,
+            egse_config=egse_config,
             psu_cards=psu_cards,
         )
         poll_tm = ui_runtime_controller.create_poll_tm(
             app=app,
             state=state,
-            const=const,
+            egse_config=egse_config,
             logger=logger,
             eb_metrics_card=eb_metrics_card,
             ob_metrics_card=ob_metrics_card,

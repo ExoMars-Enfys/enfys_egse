@@ -1,7 +1,7 @@
 """Replay an OB science log through the running UI's live SCI pipeline.
 
 Run this module through the application's normal script runner so it shares
-``const.sci_queue`` with the UI telemetry poller. Running it as a separate OS
+``egse_config.sci_queue`` with the UI telemetry poller. Running it as a separate OS
 process would create a separate in-memory queue and cannot update the UI.
 """
 

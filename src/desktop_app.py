@@ -17,6 +17,7 @@ except ImportError:
 # Add src to path
 _SRC_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(_SRC_DIR))
+from core_modules import egse_config
 from utility_modules.desktop_launcher import register_desktop_window
 
 
@@ -81,14 +82,13 @@ def run_app_in_desktop(
 
 if __name__ == "__main__":
     import argparse
-    from core_modules import config, constants as const
     from utility_modules import egse_logger
 
     parser = argparse.ArgumentParser(description="OB EGSE Desktop Application")
-    parser.add_argument("-prefix", type=ascii, default=const.DEFAULT_PREFIX)
-    parser.add_argument("-com", type=int, default=config.DEFAULT_COM_PORT)
-    parser.add_argument("-psuport", type=int, default=config.PSU_COM_PORT)
-    parser.add_argument("-basedir", type=Path, default=const.DEFAULT_PATH)
+    parser.add_argument("-prefix", type=ascii, default=egse_config.DEFAULT_PREFIX)
+    parser.add_argument("-com", type=int, default=egse_config.DEFAULT_OB_COM_PORT)
+    parser.add_argument("-psuport", type=int, default=egse_config.PSU_COM_PORT)
+    parser.add_argument("-basedir", type=Path, default=egse_config.DEFAULT_PATH)
     parser.add_argument("-np", "--nopsu", action="store_true")
     parser.add_argument("--reload", action="store_true", help="Enable hot reload for development")
     parser.add_argument("-m", "--mode", type=str, default="EB", choices=["EB", "OB"])
@@ -96,9 +96,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     # Setup logging
-    if const.LOG_PATH == const.DEFAULT_PATH:
-        const.LOG_PATH.mkdir(parents=True, exist_ok=True)
-    event_log, info_log, psu_log = egse_logger.get_loggers(const.LOG_PATH, const.LOG_PREFIX, const.DEBUG_LEVEL)
+    if egse_config.LOG_PATH == egse_config.DEFAULT_PATH:
+        egse_config.LOG_PATH.mkdir(parents=True, exist_ok=True)
+    event_log, info_log, psu_log = egse_logger.get_loggers(
+        egse_config.LOG_PATH, egse_config.LOG_PREFIX, egse_config.DEBUG_LEVEL
+    )
 
     # Initialize comms (similar to main.py)
     import atexit
@@ -151,7 +153,7 @@ if __name__ == "__main__":
             psu_port,
             startup_eb_mode,
             stop_event,
-            config.PSU_LOGGING_FREQ,
+            egse_config.PSU_LOGGING_FREQ,
             threading.Event(),
             psu_mode_state,
             psu_lock,

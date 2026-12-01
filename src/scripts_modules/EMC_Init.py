@@ -4,7 +4,6 @@ import logging
 import time
 from queue import Empty
 
-from core_modules import constants as const
 from utility_modules import eb_interface, ebtcs
 from utility_modules.eb_packet_utility import get_latest_hk, get_smoothed_latest_psu, wait_for_fresh_psu
 from widget_modules import ui_runtime_controller

@@ -26,7 +26,7 @@ from utility_modules.background_checks import (
     request_science,
     switch_psu,
 )
-from core_modules import measurement_config as limits
+from core_modules import ob_config as limits
 from utility_modules.send_cmd import cmd_repeat as repeat
 from widget_modules import ui_runtime_controller
 
@@ -239,7 +239,10 @@ def fft_stage_1(
         message = "Skipping mechanism heater enable: MECH_TRP or MOTOR_TRP is unavailable"
         event_log.warning(message)
         ui_runtime_controller.notify(message, color="warning")
-    elif (mech_trp >> 4) <= 2196 or (mtr_trp >> 4) <= 2196:  # Enable only at or below +40 C.
+    elif (
+        (mech_trp >> 4) <= limits.HEATER_ENABLE_MAX_TRP_ADU
+        or (mtr_trp >> 4) <= limits.HEATER_ENABLE_MAX_TRP_ADU
+    ):
         response = checks.heater(False, False, False, True, False, label="manual mechanism heater enable")
         errors: list[str] = []
         check_mechanism_current_zero(response, errors)
@@ -295,7 +298,7 @@ def fft_stage_1(
         message = "Skipping detector heater enable: DETEC_TRP is unavailable"
         event_log.warning(message)
         ui_runtime_controller.notify(message, color="warning")
-    elif (det_trp >> 4) <= 2196:  # Enable only at or below +40 C.
+    elif (det_trp >> 4) <= limits.HEATER_ENABLE_MAX_TRP_ADU:
         response = checks.heater(False, True, False, False, False, label="manual detector heater enable")
         errors = []
         ui_runtime_controller.abortible_sleep(5)
@@ -347,7 +350,11 @@ def fft_stage_1(
         message = "Skipping STATE 2 - HEATER TRPs are unavailable"
         event_log.warning(message)
         ui_runtime_controller.notify(message, color="warning")
-    elif (mech_trp >> 4) <= 2196 or (mtr_trp >> 4) <= 2196 or (det_trp >> 4) <= 2196:  # Enable only at or below +40 C.
+    elif (
+        (mech_trp >> 4) <= limits.HEATER_ENABLE_MAX_TRP_ADU
+        or (mtr_trp >> 4) <= limits.HEATER_ENABLE_MAX_TRP_ADU
+        or (det_trp >> 4) <= limits.HEATER_ENABLE_MAX_TRP_ADU
+    ):
         response = checks.heater(False, True, False, True, False, label="dual heater enable")
         ui_runtime_controller.abortible_sleep(5)
         checks.state(

@@ -1,10 +1,17 @@
 """Measurement limits used by automated OB FFT verification.
 
-Keep qualification thresholds here rather than in ``constants.py`` so they can
+Keep qualification thresholds here rather than in other configuration modules so they can
 be updated without changing protocol/application constants.
 """
 
-from core_modules.constants import ALIM_TPR
+WLIM_3V3 = (3.0, 3.6)
+ALIM_3V3 = (2.85, 3.75)
+WLIM_1V5 = (1.425, 1.575)
+ALIM_1V5 = (1.35, 1.65)
+WLIM_TPR = (-45, +45)
+ALIM_TPR = (-50, +50)
+WLIM_TPR_ADU = (1849, 2212)
+ALIM_TPR_ADU = (1825, 2229)
 
 HK_REQUIRED_FIELDS = (
     "ERROR_BYTE",
@@ -87,8 +94,15 @@ PSU_CURRENT_TOLERANCE_MA = 10.0
 
 LIM_3V3_ADU = (1425, 1875)  # +2.85 - +3.75
 LIM_1V5_ADU = (1350, 1650)  # +1.35 - +1.65
+WLIM_3V3_ADU = (1500, 1800)
+ALIM_3V3_ADU = LIM_3V3_ADU
+WLIM_1V5_ADU = (1425, 1575)
+ALIM_1V5_ADU = LIM_1V5_ADU
 LIM_TPR_ADU_PCB = (1823, 2229)  # -50 - +50
 LIM_TPR_ADU_MTR = (1823, 2245)  # -50 - +55
+
+# OB manual heater enable cutoff: +40 C represented as a 12-bit TRP ADU.
+HEATER_ENABLE_MAX_TRP_ADU = 2196
 
 # OB-only PSU current contributions in mA. Profile totals are calculated by
 # summing the components active in the measured hardware state.
@@ -143,6 +157,7 @@ SCI_DAC_OFFSET_LIMITS = {
     "SWIR": (1645, 2645),
     "MWIR": (1500, 2500),
 }
+
 SCI_LIGHT_DAC_OFFSET_LIMITS = {
     "SWIR": (1945, 2345),
     "MWIR": (1500, 2500),

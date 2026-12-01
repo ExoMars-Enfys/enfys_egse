@@ -15,9 +15,8 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from core_modules import config
-from core_modules import constants as const  # noqa: F401 - re-exported for test monkeypatching
-from core_modules import measurement_config as limits
+from core_modules import egse_config
+from core_modules import ob_config as limits
 from utility_modules import eb_packet_utility, hk_conversions, psu, tc
 from utility_modules.send_cmd import cmd_repeat as repeat
 
@@ -246,7 +245,7 @@ def read_psu_channels(psu_port: Any, psu_lock: Any = None) -> dict[str, tuple[fl
 
     PSU verification paths must not touch the live serial port. The monitor thread is
     the only component allowed to poll the hardware; validation code must consume the
-    buffered sample it publishes into ``const.psu_queue``.
+    buffered sample it publishes into ``egse_config.psu_queue``.
     """
     if psu_port is None:
         return _read_psu_snapshot_from_queue()
@@ -344,7 +343,7 @@ def check_hk(
     if getattr(response, "CMD_ID", 0):
         errors.append(f"CMD_ID={response.CMD_ID}")
     if check_model:
-        expected = getattr(config, "EXP_MODEL_ID", None)
+        expected = getattr(egse_config, "EXP_MODEL_ID", None)
         actual = getattr(response, "MOD_ID", getattr(response, "MODEL_ID", None))
         if expected is not None and actual not in (None, expected):
             errors.append(f"model={actual}, expected {expected}")

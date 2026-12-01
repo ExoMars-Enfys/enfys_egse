@@ -27,7 +27,7 @@ from queue import Full
 from types import SimpleNamespace
 from typing import Any
 
-from core_modules import constants as const
+from core_modules import egse_config
 from core_modules import tmstruct
 from scripts_modules.INST_VOLTAGE_TEST import inst_voltage_mms_masks
 from widget_modules import ui_runtime_controller as urc
@@ -119,7 +119,7 @@ def _preflight(gui_state: dict[str, Any]) -> str | None:
         return "MMS shutdown is still active; wait for it to finish before changing controls."
     if not mms_cfg.get("enabled", True):
         return "Enable MMS; EB protection must remain active throughout this test."
-    if not const.MMS_EB_ONLY_TEST_MODE:
+    if not egse_config.MMS_EB_ONLY_TEST_MODE:
         return "Select EB-only / no-OB test mode before powering the EB."
     if mms_cfg.get("latched"):
         return "MMS is already latched; with EB-only test mode selected, press Reset Latch first."
@@ -138,7 +138,7 @@ def _wait_for_trip(gui_state: dict[str, Any], case: Case, timeout_s: float) -> b
         # Keep injecting: the HK poll loop drops stale queued packets when real HK arrives.
         if case.kind != "limit" and not (mms_cfg.get("in_progress") or mms_cfg.get("pending")):
             try:
-                const.hk_queue.put_nowait(_injected_hk(base_hk, case))
+                egse_config.hk_queue.put_nowait(_injected_hk(base_hk, case))
             except Full:
                 info_log.warning("MMS_MASK_LIVE_TEST: HK queue full; retrying fault injection.")
         if urc.is_aborted() and not (mms_cfg.get("in_progress") or mms_cfg.get("pending")):

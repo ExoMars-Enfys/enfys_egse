@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from core_modules import config, constants as const
+from core_modules import eb_config, egse_config
 from tek_scope_api import TekScope
 from utility_modules import eb_interface, ebtcs
 from utility_modules import eb_packet_utility as ebpu
@@ -86,7 +86,7 @@ def _scope_save_checkpoint(
 	scope: TekScope, label: str, table: str, record: str, channels: list[str]
 ) -> Path:
 	scope.wait_for_capture(timeout_s=120.0)
-	output_path = scope.save_waveforms(Path(const.LOG_PATH) / "scope_captures", label, channels)
+	output_path = scope.save_waveforms(Path(egse_config.LOG_PATH) / "scope_captures", label, channels)
 	ui_runtime_controller.notify(f"Scope waveform saved: {output_path}", color="positive")
 	ui_runtime_controller.request_force_pause(
 		f"Record capture results - {label}",
@@ -412,7 +412,7 @@ def _capture_inrush_voltage_point(
 					output_path = _run_checked(
 						f"{capture_label} - Save scope waveform",
 						scope.save_waveforms,
-						Path(const.LOG_PATH) / "scope_captures",
+						Path(egse_config.LOG_PATH) / "scope_captures",
 						capture_label,
 						channels,
 					)
@@ -539,12 +539,12 @@ def _verify_board_flag(
 
 def _verify_tec_setpoint(interface: Any) -> None:
 	sequence = ebpu.get_hk_sequence()
-	ebtcs.set_tec_setpoint(interface, 0x00, config.TEC_SETPOINT)
+	ebtcs.set_tec_setpoint(interface, 0x00, eb_config.TEC_SETPOINT)
 	_request_hk_after_command(interface)
 	hk = ebpu.wait_for_fresh_hk(timeout=5.0, after_sequence=sequence)
 	actual = getattr(hk, "TEC_SETPOINT", None) if hk is not None else None
-	errors = [] if actual == config.TEC_SETPOINT else [
-		f"TEC_SETPOINT is {actual!r}; expected 0x{config.TEC_SETPOINT:04X}"
+	errors = [] if actual == eb_config.TEC_SETPOINT else [
+	f"TEC_SETPOINT is {actual!r}; expected 0x{eb_config.TEC_SETPOINT:04X}"
 	]
 	ui_runtime_controller.request_force_pause(
 		"HE acquisition - verify -35 C TEC setpoint",
@@ -859,14 +859,14 @@ def _run_inrush_mode_transition(
 	scope_setup_path = Path(scope_setup_file)
 	if not scope_setup_path.is_file():
 		raise FileNotFoundError(f"In-rush scope setup file not found: {scope_setup_path}")
-	tec_setpoint = int(config.TEC_CURRENT_SETPOINT_ADU)
-	tec_expected_a = float(config.TEC_EXPECTED_CURRENT_A)
-	tec_tolerance_a = float(config.TEC_CURRENT_TOLERANCE_A)
+	tec_setpoint = int(eb_config.TEC_CURRENT_SETPOINT_ADU)
+	tec_expected_a = float(eb_config.TEC_EXPECTED_CURRENT_A)
+	tec_tolerance_a = float(eb_config.TEC_CURRENT_TOLERANCE_A)
 	if not 0 <= tec_setpoint <= 0x0FFF or tec_expected_a < 0 or tec_tolerance_a < 0:
 		raise ValueError("Configured TEC setpoint/current limits are invalid")
 
 	interface = eb_interface.get_egse_interface()
-	with TekScope(config.SCOPE_VISA_RESOURCE) as scope:
+	with TekScope(egse_config.SCOPE_VISA_RESOURCE) as scope:
 		scope.recall_setup(scope_setup_path)
 		scope_setup = scope.configure_single_rising_trigger()
 		info_log.info(

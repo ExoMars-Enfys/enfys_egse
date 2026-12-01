@@ -462,7 +462,7 @@ def test_read_psu_channels_uses_latest_cached_sample_when_queue_is_empty(monkeyp
         "CH4_I": 0.0,
     }
     eb_packet_utility.set_latest_psu(snapshot)
-    monkeypatch.setattr("utility_modules.background_checks.const.psu_queue", None)
+    monkeypatch.setattr("utility_modules.background_checks.egse_config.psu_queue", None)
 
     assert read_psu_channels(FakePort(), BusyLock()) == {
         "CH1": (12.0, 0.018),

@@ -13,7 +13,7 @@ from nicegui import app, run, ui
 
 # Local modules
 # core
-from core_modules import constants as const
+from core_modules import egse_config
 from core_modules import tmstruct
 
 # utilities
@@ -81,14 +81,14 @@ def _write_plot_files(figures: list[Any], filename: str, formats: list[str]) -> 
     """Write the SWIR/MWIR figures, stacked into one combined plot, in the given formats."""
     combined = _build_combined_plot_figure(figures)
 
-    const.LOG_PATH.mkdir(parents=True, exist_ok=True)
+    egse_config.LOG_PATH.mkdir(parents=True, exist_ok=True)
     saved_paths: list[Path] = []
     if "html" in formats:
-        path = const.LOG_PATH / f"{filename}.html"
+        path = egse_config.LOG_PATH / f"{filename}.html"
         combined.write_html(path, include_plotlyjs="cdn")
         saved_paths.append(path)
     if "png" in formats:
-        path = const.LOG_PATH / f"{filename}.png"
+        path = egse_config.LOG_PATH / f"{filename}.png"
         combined.write_image(path, width=1400, height=combined.layout.height, scale=2)
         saved_paths.append(path)
     return saved_paths
@@ -344,7 +344,7 @@ class PacketViewerController:
                             except Exception as exc:
                                 ui.notify(f"Failed to save plots: {exc}", color="negative")
                                 return
-                            ui.notify(f"Saved {len(saved_paths)} plot(s) to {const.LOG_PATH}", color="positive")
+                            ui.notify(f"Saved {len(saved_paths)} plot(s) to {egse_config.LOG_PATH}", color="positive")
 
                         with ui.row().classes("w-full justify-end gap-2"):
                             ui.button("Cancel", on_click=save_dialog.close).props("outline")

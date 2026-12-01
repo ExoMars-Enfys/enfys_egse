@@ -52,7 +52,7 @@ def test_mms_reasons_masks_ob_general_error(monkeypatch) -> None:
     limits = {"eb_12v": (11.0, 13.0)}
 
     monkeypatch.setattr(urc, "decoded", lambda packet, field: 12.0)
-    monkeypatch.setattr(urc.const, "MMS_MASK_OB_GENERAL_ERROR", True)
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_GENERAL_ERROR", True)
 
     reasons, tec_pre_action, ob5v_pre_action = urc.mms_reasons(hk, limits)
 
@@ -70,8 +70,8 @@ def test_mms_standby_checks_ob_limits_only_after_ob_hk_arrives(monkeypatch, ob_h
         POST_ERROR_FLAGS=0,
         ERROR_FLAGS=0,
     )
-    monkeypatch.setattr(urc.const, "MMS_MASK_OB_LIMIT_CHECKS", False)
-    monkeypatch.setattr(urc.const, "MMS_EB_ONLY_TEST_MODE", False)
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_LIMIT_CHECKS", False)
+    monkeypatch.setattr(urc.egse_config, "MMS_EB_ONLY_TEST_MODE", False)
     monkeypatch.setattr(
         urc, "decoded",
         lambda _packet, field: (-255.7248 if field.endswith("_TRP") else 0.0)
@@ -107,9 +107,9 @@ def test_mms_faults_remain_active_before_first_ob_hk(monkeypatch, fault, expecte
         OB_LAST_ERROR=0x10 if fault == "ob_error" else 0,
         OB_MOTOR_ERROR=0x04 if fault == "motor_error" else 0,
     )
-    monkeypatch.setattr(urc.const, "MMS_MASK_OB_LIMIT_CHECKS", False)
-    monkeypatch.setattr(urc.const, "MMS_MASK_OB_UNRESPONSIVE", False)
-    monkeypatch.setattr(urc.const, "MMS_EB_ONLY_TEST_MODE", False)
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_LIMIT_CHECKS", False)
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_UNRESPONSIVE", False)
+    monkeypatch.setattr(urc.egse_config, "MMS_EB_ONLY_TEST_MODE", False)
     monkeypatch.setattr(
         urc, "decoded",
         lambda _packet, field: 0.0 if field.startswith("OB_") else (

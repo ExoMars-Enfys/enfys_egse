@@ -15,9 +15,8 @@ from typing import Any
 from nicegui import app, run, ui
 
 # Local modules
-from core_modules import config
-from core_modules import constants as const
-from core_modules import measurement_config
+from core_modules import egse_config
+from core_modules import ob_config
 from utility_modules import eb_interface, eb_packet_utility, ebtcs
 from utility_modules.desktop_launcher import destroy_desktop_window
 from widget_modules import file_dialog_window_widget, ui_runtime_controller
@@ -65,7 +64,7 @@ def _discover_eb_scripts() -> dict[str, tuple[str, Any]]:
     for script_path in sorted(scripts_dir.glob("*.py"), key=lambda path: path.stem.lower()):
         if script_path.stem.startswith("_") or not script_path.stem.isidentifier():
             continue
-        if script_path.stem.lower() == "mms_mask_live_test" and not config.SHOW_MMS_TEST_TOOLS:
+        if script_path.stem.lower() == "mms_mask_live_test" and not egse_config.SHOW_MMS_TEST_TOOLS:
             continue
 
         try:
@@ -187,7 +186,7 @@ def create_menu(
                             return
                         ui_runtime_controller.reset_ob_fdir_simulator(state)
                         model_select.set_value(replay.model_name)
-                        config.set_expected_model_id(replay.model_name)
+                        egse_config.set_expected_model_id(replay.model_name)
                         state["model"] = replay.model_name
                         ui.notify("Offline recording loaded; run the same script as the recorded run", type="positive")
 
@@ -235,13 +234,13 @@ def create_menu(
                         on_change=lambda e: _set_hk_display_mode(state, "ADU" if e.value else "REAL"),
                     )
                     ui.label("ADU").classes("egse-metric-label")
-                model_options = const.MODELS
+                model_options = egse_config.MODEL_OPTIONS
                 model_labels = list(model_options)
 
                 def on_model_change(e):
                     state["model"] = e.value
                     app.state.current_model = e.value
-                    config.set_expected_model_id(e.value)
+                    egse_config.set_expected_model_id(e.value)
 
                 def _on_mms_toggle(e: Any) -> None:
                     enabled = bool(e.value)
@@ -272,13 +271,13 @@ def create_menu(
                         color="orange",
                     ).props("unelevated").classes("whitespace-nowrap px-3")
 
-                if config.SHOW_MMS_TEST_TOOLS:
+                if egse_config.SHOW_MMS_TEST_TOOLS:
                     with ui.row().classes("items-center gap-2 w-full"):
                         def _on_eb_only_toggle(e: Any) -> None:
                             try:
                                 ui_runtime_controller.set_eb_only_test_mode(state, bool(e.value))
                             except RuntimeError as exc:
-                                eb_only_switch.set_value(const.MMS_EB_ONLY_TEST_MODE)
+                                eb_only_switch.set_value(egse_config.MMS_EB_ONLY_TEST_MODE)
                                 state["logger"].warning("Could not change EB-only test mode: %s", exc)
                                 ui.notify(str(exc), type="negative")
                                 return
@@ -290,7 +289,7 @@ def create_menu(
 
                         eb_only_switch = ui.switch(
                             "EB-only / no-OB test mode",
-                            value=const.MMS_EB_ONLY_TEST_MODE,
+                            value=egse_config.MMS_EB_ONLY_TEST_MODE,
                             on_change=_on_eb_only_toggle,
                         )
                     ui.label(
@@ -367,7 +366,7 @@ def create_menu(
                             replay_button = state["rs422_replay_button"]
                             status_label = state["rs422_replay_status_label"]
                             if replay_state.get("enabled"):
-                                ui_runtime_controller.stop_rs422_replay(state, const)
+                                ui_runtime_controller.stop_rs422_replay(state, egse_config)
                                 replay_button.set_text("Replay RS422 log")
                                 status_label.set_text("Stopped")
                                 ui.notify("RS422 replay stopped", type="info")
@@ -395,7 +394,7 @@ def create_menu(
                                 speed = float(rs422_replay_speed.value)
                                 ui_runtime_controller.start_rs422_replay(
                                     state,
-                                    const,
+                                    egse_config,
                                     records,
                                     speed=speed,
                                     source_path=source_path,
@@ -677,7 +676,7 @@ def _open_scope_settings_dialog() -> None:
     with ui.dialog() as dialog, ui.card().classes("w-96"):
         ui.label("Scope Connection").classes("font-bold egse-title")
         ui.separator()
-        resource_input = ui.input("VISA Resource", value=getattr(config, "SCOPE_VISA_RESOURCE", "")).classes("w-full")
+        resource_input = ui.input("VISA Resource", value=getattr(egse_config, "SCOPE_VISA_RESOURCE", "")).classes("w-full")
         setup_file_input = ui.input(
             "Scope Setup File (optional)",
             value=getattr(app.state, "scope_setup_file", ""),
@@ -735,7 +734,7 @@ def _open_scope_settings_dialog() -> None:
             if not resource:
                 ui.notify("Enter a VISA resource string first", color="warning")
                 return
-            config.SCOPE_VISA_RESOURCE = resource
+            egse_config.SCOPE_VISA_RESOURCE = resource
             if setup_file:
                 app.state.scope_setup_file = setup_file
             else:
@@ -757,8 +756,8 @@ def _open_ob_acq_settings_dialog(
     on_cancel: Any = None,
 ) -> None:
     """Collect per-run SCI chop targets and dark positions for OB_ACQ."""
-    current_targets = state.get("sci_bin_chop_targets", measurement_config.SCI_BIN_CHOP_TARGETS)
-    current_positions = state.get("dark_positions", measurement_config.DARK_POSITIONS)
+    current_targets = state.get("sci_bin_chop_targets", ob_config.SCI_BIN_CHOP_TARGETS)
+    current_positions = state.get("dark_positions", ob_config.DARK_POSITIONS)
     state["ob_acq_settings_pending"] = True
 
     with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[30rem] max-w-full"):
@@ -1157,7 +1156,7 @@ async def stop_and_shutdown(state: dict[str, Any], stop_event: Any) -> None:
     def _close_and_open_logs() -> None:
         try:
             if hasattr(os, "startfile"):
-                os.startfile(str(const.LOG_PATH))
+                os.startfile(str(egse_config.LOG_PATH))
         except Exception as exc:
             state["logger"].warning("Could not open session log folder: %s", exc)
         ui.run_javascript(

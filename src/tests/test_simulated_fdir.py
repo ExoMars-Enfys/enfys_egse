@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from core_modules import constants as const
+from core_modules import ob_config
 from widget_modules import monitoring_limits
 from widget_modules import ui_runtime_controller as urc
 
@@ -129,40 +129,40 @@ def _messages(logger: _DummyLogger, level: str) -> list[str]:
 def test_ob_fdir_parameter_limits_are_sourced_from_constants() -> None:
     expected = {
         "FPGA_IO_POWER_SUPPLY": (
-            const.WLIM_3V3_ADU,
-            const.ALIM_3V3_ADU,
-            const.WLIM_3V3,
-            const.ALIM_3V3,
+            ob_config.WLIM_3V3_ADU,
+            ob_config.ALIM_3V3_ADU,
+            ob_config.WLIM_3V3,
+            ob_config.ALIM_3V3,
         ),
         "FPGA_CORE_POWER_SUPPLY": (
-            const.WLIM_1V5_ADU,
-            const.ALIM_1V5_ADU,
-            const.WLIM_1V5,
-            const.ALIM_1V5,
+            ob_config.WLIM_1V5_ADU,
+            ob_config.ALIM_1V5_ADU,
+            ob_config.WLIM_1V5,
+            ob_config.ALIM_1V5,
         ),
         "DIGITAL_BOARD_TRP": (
-            const.WLIM_TPR_ADU,
-            const.ALIM_TPR_ADU,
-            const.WLIM_TPR,
-            const.ALIM_TPR,
+            ob_config.WLIM_TPR_ADU,
+            ob_config.ALIM_TPR_ADU,
+            ob_config.WLIM_TPR,
+            ob_config.ALIM_TPR,
         ),
         "DETECTOR_BOARD_TRP": (
-            const.WLIM_TPR_ADU,
-            const.ALIM_TPR_ADU,
-            const.WLIM_TPR,
-            const.ALIM_TPR,
+            ob_config.WLIM_TPR_ADU,
+            ob_config.ALIM_TPR_ADU,
+            ob_config.WLIM_TPR,
+            ob_config.ALIM_TPR,
         ),
         "MECH_BOARD_TRP": (
-            const.WLIM_TPR_ADU,
-            const.ALIM_TPR_ADU,
-            const.WLIM_TPR,
-            const.ALIM_TPR,
+            ob_config.WLIM_TPR_ADU,
+            ob_config.ALIM_TPR_ADU,
+            ob_config.WLIM_TPR,
+            ob_config.ALIM_TPR,
         ),
         "MOTOR_TRP": (
-            const.WLIM_TPR_ADU,
-            const.ALIM_TPR_ADU,
-            const.WLIM_TPR,
-            const.ALIM_TPR,
+            ob_config.WLIM_TPR_ADU,
+            ob_config.ALIM_TPR_ADU,
+            ob_config.WLIM_TPR,
+            ob_config.ALIM_TPR,
         ),
     }
 

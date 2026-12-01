@@ -10,7 +10,7 @@ from widget_modules import menu_widget
 
 @pytest.mark.parametrize("visible", [False, True])
 def test_mms_live_script_visibility_uses_config_flag(monkeypatch, visible) -> None:
-    monkeypatch.setattr(menu_widget.config, "SHOW_MMS_TEST_TOOLS", visible)
+    monkeypatch.setattr(menu_widget.egse_config, "SHOW_MMS_TEST_TOOLS", visible)
 
     scripts = menu_widget._discover_eb_scripts()
 

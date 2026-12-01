@@ -7,7 +7,7 @@ from contextlib import nullcontext
 
 # Local modules
 # core
-from core_modules import config as config
+from core_modules import egse_config
 
 # utilities
 from utility_modules import comms as comms

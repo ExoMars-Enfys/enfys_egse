@@ -15,22 +15,22 @@ def test_rs422_replay_queues_due_packets_and_restores_live_polling(tmp_path, mon
             kind="sci", packet="sci", packet_id=("log", 2)
         ),
     ]
-    constants = SimpleNamespace(hk_queue=Queue(), eb_post_queue=Queue(), sci_queue=Queue())
-    constants.hk_queue.put("stale")
+    egse_config = SimpleNamespace(hk_queue=Queue(), eb_post_queue=Queue(), sci_queue=Queue())
+    egse_config.hk_queue.put("stale")
     state = {"log_search": {"enabled": True}}
     monkeypatch.setattr(urc.time, "monotonic", lambda: 100.0)
 
-    urc.start_rs422_replay(state, constants, records, speed=2.0, source_path=tmp_path / "recording.log")
+    urc.start_rs422_replay(state, egse_config, records, speed=2.0, source_path=tmp_path / "recording.log")
 
     assert not state["log_search"]["enabled"]
-    urc.advance_rs422_replay(state, constants, now=100.0)
-    assert constants.hk_queue.get_nowait() == "hk"
+    urc.advance_rs422_replay(state, egse_config, now=100.0)
+    assert egse_config.hk_queue.get_nowait() == "hk"
     assert state["rs422_replay"]["index"] == 1
 
-    urc.advance_rs422_replay(state, constants, now=101.0)
-    assert constants.sci_queue.get_nowait() == "sci"
+    urc.advance_rs422_replay(state, egse_config, now=101.0)
+    assert egse_config.sci_queue.get_nowait() == "sci"
     assert state["rs422_replay"]["index"] == 2
-    urc.advance_rs422_replay(state, constants, now=101.0)
+    urc.advance_rs422_replay(state, egse_config, now=101.0)
     assert state["rs422_replay"]["enabled"] is False
     assert state["rs422_replay"]["status"] == "Complete (2 packets)"
     assert state["log_search"]["enabled"] is True
@@ -38,17 +38,17 @@ def test_rs422_replay_queues_due_packets_and_restores_live_polling(tmp_path, mon
 
 def test_stopping_rs422_replay_discards_pending_packets(tmp_path) -> None:
     records = [RS422ReplayRecord(datetime(2026, 10, 20), "hk", "hk", ("log", 1))]
-    constants = SimpleNamespace(hk_queue=Queue(), eb_post_queue=Queue(), sci_queue=Queue())
+    egse_config = SimpleNamespace(hk_queue=Queue(), eb_post_queue=Queue(), sci_queue=Queue())
     state = {"log_search": {"enabled": True}}
-    urc.start_rs422_replay(state, constants, records, speed=1.0, source_path=tmp_path / "recording.log")
-    constants.hk_queue.put("pending")
+    urc.start_rs422_replay(state, egse_config, records, speed=1.0, source_path=tmp_path / "recording.log")
+    egse_config.hk_queue.put("pending")
 
-    urc.stop_rs422_replay(state, constants)
+    urc.stop_rs422_replay(state, egse_config)
 
     assert not state["rs422_replay"]["enabled"]
     assert state["rs422_replay"]["status"] == "Stopped"
     assert state["log_search"]["enabled"] is True
-    assert constants.hk_queue.empty()
+    assert egse_config.hk_queue.empty()
 
 
 def test_eb_sci_identity_keeps_packets_with_same_header_from_different_log_positions() -> None:

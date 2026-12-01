@@ -68,15 +68,15 @@ git checkout "insert final branch here"
 
 2. Open the project folder in VSCode <span style="color: #2ECC71;">c:/wdir/OB_EGSE/ob_egse</span> 
  
-3. Open the file <span style="color: #2ECC71;">.\src\core_modules\config.py</span>  
+3. Open the file <span style="color: #2ECC71;">.\src\core_modules\egse_config.py</span><br>
    change the following lines to the device COM-Ports needed and appropriate model ID
 
-<span style="color: #cc532e;">Note that for EB mode the DEFAULT_COM_PORT should not be changed</span>
+<span style="color: #cc532e;">This sets the default OB COM port.</span>
 
 ```python =
 EXP_MODEL_ID = 0x07
 
-DEFAULT_COM_PORT = 3
+DEFAULT_OB_COM_PORT = 3
 DEFAULT_CMD_SPEED = "Fast"  # "Steady" or "Fast"
 
 # PSU Config

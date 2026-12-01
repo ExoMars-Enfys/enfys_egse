@@ -15,7 +15,7 @@ from utility_modules.background_checks import (
     report_check as _background_report_check,
     switch_psu,
 )
-from core_modules import measurement_config as limits
+from core_modules import ob_config as limits
 from widget_modules import ui_runtime_controller
 
 event_log = logging.getLogger("event_log")

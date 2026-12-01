@@ -16,8 +16,7 @@ from bitstruct import unpack_from as upf
 # Local modules
 # core
 from core_modules import cmd_ids as cmd_ids
-from core_modules import config as config
-from core_modules import constants as const
+from core_modules import egse_config
 from core_modules import tmstruct as tmstruct
 
 # utilities
@@ -54,8 +53,8 @@ class Response:
 
     def verify_model_id(self):
         """Verify that the model ID matches the expected value."""
-        if self.mod_id != config.EXP_MODEL_ID:
-            info_log.error(f"Model ID not as expected. Expected:{config.EXP_MODEL_ID}, Got: {self.mod_id}")
+        if self.mod_id != egse_config.EXP_MODEL_ID:
+            info_log.error(f"Model ID not as expected. Expected:{egse_config.EXP_MODEL_ID}, Got: {self.mod_id}")
 
     def verify_crc(self):
         """Calculate the CRC8 of the raw bytes and compare it to the expected value. The CRC8 should be 0x00 if the data is correct."""
@@ -154,8 +153,8 @@ class HK(TM):
     def __init__(self, response: Response):
         super().__init__(response)
 
-        const.HK_LOG_FH.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])
-        const.HK_LOG_FH.write(f" - {bytes.hex(self.raw_bytes, ' ', 2)}\n")
+        egse_config.HK_LOG_FH.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])
+        egse_config.HK_LOG_FH.write(f" - {bytes.hex(self.raw_bytes, ' ', 2)}\n")
         info_log.debug(f"HK received: {bytes.hex(self.raw_bytes, ' ', 2)}")
         self.TIME = datetime.now()
 
@@ -213,8 +212,8 @@ class ACK(TM):
     def __init__(self, response: Response):
         super().__init__(response)
 
-        const.ACK_LOG_FH.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])
-        const.ACK_LOG_FH.write(f" - {bytes.hex(self.raw_bytes, ' ', 2)}\n")
+        egse_config.ACK_LOG_FH.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])
+        egse_config.ACK_LOG_FH.write(f" - {bytes.hex(self.raw_bytes, ' ', 2)}\n")
         info_log.debug(
             "TM log ACK received: %s",
             bytes.hex(self.raw_bytes, " ", 2),
@@ -249,8 +248,8 @@ class SCI(TM):
     def __init__(self, response: Response):
         super().__init__(response)
 
-        const.SCI_LOG_FH.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])
-        const.SCI_LOG_FH.write(f" - {bytes.hex(self.raw_bytes, ' ', 2)}\n")
+        egse_config.SCI_LOG_FH.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])
+        egse_config.SCI_LOG_FH.write(f" - {bytes.hex(self.raw_bytes, ' ', 2)}\n")
         info_log.debug(f"SCI received: {bytes.hex(self.raw_bytes, ' ', 2)}")
         self.TIME = datetime.now()
 
@@ -273,9 +272,9 @@ class NACK(TM):
     def __init__(self, response: Response):
         super().__init__(response)
 
-        if const.ACK_LOG_FH is not None:
-            const.ACK_LOG_FH.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])
-            const.ACK_LOG_FH.write(f" - {bytes.hex(self.raw_bytes, ' ', 2)}\n")
+        if egse_config.ACK_LOG_FH is not None:
+            egse_config.ACK_LOG_FH.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])
+            egse_config.ACK_LOG_FH.write(f" - {bytes.hex(self.raw_bytes, ' ', 2)}\n")
         info_log.error(f"NACK recieved: {bytes.hex(self.raw_bytes, ' ', 2)}")
 
         self.decode_bytes(tmstruct.nack)
@@ -303,9 +302,9 @@ def parse_tm(response) -> Any:
 
     if response.cmd_type == "HK_Request":
         ack = HK(response)
-        if const.hk_queue is not None:
-            const.hk_queue.put(ack)
-        hk_explorer_queue = getattr(const, "hk_explorer_queue", None)
+        if egse_config.hk_queue is not None:
+            egse_config.hk_queue.put(ack)
+        hk_explorer_queue = getattr(egse_config, "hk_explorer_queue", None)
         if hk_explorer_queue is not None:
             hk_explorer_queue.put(ack)
         try:
@@ -317,8 +316,8 @@ def parse_tm(response) -> Any:
 
     elif response.cmd_type == "SCI_Request":
         ack = SCI(response)
-        if const.sci_queue is not None:
-            const.sci_queue.put(ack)
+        if egse_config.sci_queue is not None:
+            egse_config.sci_queue.put(ack)
         #info_log.warning(
         #    f"SCI Received: SWIR_HIGH:{ack.SWIR_HIGH >> 4}, SWIR_MED:{ack.SWIR_MED >> 4}, SWIR_LOW:{ack.SWIR_LOW >> 4}, MWIR_HIGH:{ack.MWIR_HIGH >> 4}, MWIR_MED:{ack.MWIR_MED >> 4}, MWIR_LOW:{ack.MWIR_LOW >> 4}, HT_SINK_TEMP:{ack.HT_SINK_TEMP >> 4}, SWIR_TEMP:{ack.SWIR_TEMP >> 4}"
         #)

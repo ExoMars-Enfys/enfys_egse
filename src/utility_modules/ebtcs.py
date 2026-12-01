@@ -7,10 +7,10 @@ import time
 from datetime import datetime
 
 from core_modules import cmd_ids as cmd_ids
+from core_modules import egse_config
 
 # Local modules
 # core
-from core_modules import constants as const
 
 info_log = logging.getLogger("info_log")
 
@@ -78,7 +78,7 @@ def send_tc(interface, cmd_line: str, cmd_type="EBTC", t=_POLL_T):
     if _gate_send() == "ERROR":
         return "ERROR"
 
-    cmd_log_fh = getattr(const, "CMD_LOG_FH", None)
+    cmd_log_fh = getattr(egse_config, "CMD_LOG_FH", None)
     if cmd_log_fh is not None:
         try:
             cmd_log_fh.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])

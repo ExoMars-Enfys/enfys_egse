@@ -5,7 +5,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
-from core_modules import constants as const
+from core_modules import egse_config
 from utility_modules import eb_interface, ebtcs
 from utility_modules.background_checks import (
     switch_psu,
@@ -23,13 +23,13 @@ def inst_voltage_mms_masks() -> Iterator[None]:
     RS485 errors from the empty OB link.
     """
     previous = (
-        const.MMS_MASK_OB_LIMIT_CHECKS,
-        const.MMS_MASK_OB_UNRESPONSIVE,
-        const.MMS_MASK_RS485_ERRORS,
+        egse_config.MMS_MASK_OB_LIMIT_CHECKS,
+        egse_config.MMS_MASK_OB_UNRESPONSIVE,
+        egse_config.MMS_MASK_RS485_ERRORS,
     )
-    const.MMS_MASK_OB_LIMIT_CHECKS = True
-    const.MMS_MASK_OB_UNRESPONSIVE = True
-    const.MMS_MASK_RS485_ERRORS = True
+    egse_config.MMS_MASK_OB_LIMIT_CHECKS = True
+    egse_config.MMS_MASK_OB_UNRESPONSIVE = True
+    egse_config.MMS_MASK_RS485_ERRORS = True
     info_log.info(
         "INST_VOLTAGE_TEST: MMS OB limit checks, OB_UNRESPONSIVE and RS485 errors masked (no OB attached)."
     )
@@ -37,9 +37,9 @@ def inst_voltage_mms_masks() -> Iterator[None]:
         yield
     finally:
         (
-            const.MMS_MASK_OB_LIMIT_CHECKS,
-            const.MMS_MASK_OB_UNRESPONSIVE,
-            const.MMS_MASK_RS485_ERRORS,
+            egse_config.MMS_MASK_OB_LIMIT_CHECKS,
+            egse_config.MMS_MASK_OB_UNRESPONSIVE,
+            egse_config.MMS_MASK_RS485_ERRORS,
         ) = previous
         info_log.info("INST_VOLTAGE_TEST: MMS OB masks restored.")
 

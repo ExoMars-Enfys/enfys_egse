@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 import pytest
 
-from core_modules import constants as const
+from core_modules import egse_config
 from core_modules import tmstruct
 from scripts_modules import INST_VOLTAGE_TEST as ivt
 from widget_modules import monitoring_limits
@@ -90,11 +90,11 @@ def inst_voltage_harness(monkeypatch):
     """Run INST_VOLTAGE_TEST with stubbed hardware; ``on_pause`` runs while its masks are live."""
     monkeypatch.setattr(urc, "decoded", lambda packet, field: packet._readings.get(field))
     # Pin the global masks to their defaults so the script is the only thing changing them.
-    monkeypatch.setattr(const, "MMS_MASK_OB_GENERAL_ERROR", False)
-    monkeypatch.setattr(const, "MMS_EB_ONLY_TEST_MODE", False)
-    monkeypatch.setattr(const, "MMS_MASK_OB_LIMIT_CHECKS", False)
-    monkeypatch.setattr(const, "MMS_MASK_OB_UNRESPONSIVE", False)
-    monkeypatch.setattr(const, "MMS_MASK_RS485_ERRORS", False)
+    monkeypatch.setattr(egse_config, "MMS_MASK_OB_GENERAL_ERROR", False)
+    monkeypatch.setattr(egse_config, "MMS_EB_ONLY_TEST_MODE", False)
+    monkeypatch.setattr(egse_config, "MMS_MASK_OB_LIMIT_CHECKS", False)
+    monkeypatch.setattr(egse_config, "MMS_MASK_OB_UNRESPONSIVE", False)
+    monkeypatch.setattr(egse_config, "MMS_MASK_RS485_ERRORS", False)
 
     monkeypatch.setattr(ivt.eb_interface, "get_egse_interface", lambda: object())
     for name in ("standby", "ret", "hk_request", "safe"):
@@ -107,9 +107,9 @@ def inst_voltage_harness(monkeypatch):
         results: list[Any] = []
 
         def _pause(*_args, **_kwargs) -> None:
-            assert const.MMS_MASK_OB_LIMIT_CHECKS is True
-            assert const.MMS_MASK_OB_UNRESPONSIVE is True
-            assert const.MMS_MASK_RS485_ERRORS is True
+            assert egse_config.MMS_MASK_OB_LIMIT_CHECKS is True
+            assert egse_config.MMS_MASK_OB_UNRESPONSIVE is True
+            assert egse_config.MMS_MASK_RS485_ERRORS is True
             results.append(on_pause())
 
         monkeypatch.setattr(urc, "request_force_pause", _pause)
@@ -135,9 +135,9 @@ def test_masks_are_restored_after_test(inst_voltage_harness) -> None:
     hk = _hk(error_flags=INST_VOLTAGE_MASKED_FLAGS)
     inst_voltage_harness(lambda: None)
 
-    assert const.MMS_MASK_OB_LIMIT_CHECKS is False
-    assert const.MMS_MASK_OB_UNRESPONSIVE is False
-    assert const.MMS_MASK_RS485_ERRORS is False
+    assert egse_config.MMS_MASK_OB_LIMIT_CHECKS is False
+    assert egse_config.MMS_MASK_OB_UNRESPONSIVE is False
+    assert egse_config.MMS_MASK_RS485_ERRORS is False
     reasons, _tec, ob5v_pre_action = urc.mms_reasons(hk, MMS_LIMITS)
     assert any(reason.startswith("OB ") for reason in reasons)
     assert any("OB_UNRESPONSIVE" in reason for reason in reasons)
@@ -146,14 +146,14 @@ def test_masks_are_restored_after_test(inst_voltage_harness) -> None:
 
 @pytest.mark.parametrize("raise_error", [False, True])
 def test_script_mask_context_preserves_previous_masks_and_session_mode(monkeypatch, raise_error) -> None:
-    monkeypatch.setattr(const, "MMS_EB_ONLY_TEST_MODE", True)
-    monkeypatch.setattr(const, "MMS_MASK_OB_LIMIT_CHECKS", True)
-    monkeypatch.setattr(const, "MMS_MASK_OB_UNRESPONSIVE", False)
-    monkeypatch.setattr(const, "MMS_MASK_RS485_ERRORS", True)
+    monkeypatch.setattr(egse_config, "MMS_EB_ONLY_TEST_MODE", True)
+    monkeypatch.setattr(egse_config, "MMS_MASK_OB_LIMIT_CHECKS", True)
+    monkeypatch.setattr(egse_config, "MMS_MASK_OB_UNRESPONSIVE", False)
+    monkeypatch.setattr(egse_config, "MMS_MASK_RS485_ERRORS", True)
 
     def _enter():
         with ivt.inst_voltage_mms_masks():
-            assert const.MMS_MASK_OB_UNRESPONSIVE is True
+            assert egse_config.MMS_MASK_OB_UNRESPONSIVE is True
             if raise_error:
                 raise RuntimeError("test abort")
 
@@ -163,10 +163,10 @@ def test_script_mask_context_preserves_previous_masks_and_session_mode(monkeypat
     else:
         _enter()
 
-    assert const.MMS_EB_ONLY_TEST_MODE is True
-    assert const.MMS_MASK_OB_LIMIT_CHECKS is True
-    assert const.MMS_MASK_OB_UNRESPONSIVE is False
-    assert const.MMS_MASK_RS485_ERRORS is True
+    assert egse_config.MMS_EB_ONLY_TEST_MODE is True
+    assert egse_config.MMS_MASK_OB_LIMIT_CHECKS is True
+    assert egse_config.MMS_MASK_OB_UNRESPONSIVE is False
+    assert egse_config.MMS_MASK_RS485_ERRORS is True
 
 
 @pytest.mark.parametrize(("label", "field", "value"), _eb_out_of_bounds_cases())

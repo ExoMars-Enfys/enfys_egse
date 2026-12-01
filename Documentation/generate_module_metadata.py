@@ -58,13 +58,20 @@ def scan_src_tree(src_dir):
 
 
 def main():
-    src_dir = Path(__file__).parent / "src"
+    docs_dir = Path(__file__).resolve().parent
+    src_dir = docs_dir.parent / "src"
     modules = scan_src_tree(src_dir)
     metadata = {"root": "main.py", "generated_from": "src/**/*.py", "module_count": len(modules), "modules": modules}
-    out_path = Path(__file__).parent / "Documentation" / "module_metadata.json"
+    out_path = docs_dir / "module_metadata.json"
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
     print(f"Wrote {out_path} with {len(modules)} modules.")
+    js_path = docs_dir / "module_metadata.js"
+    with open(js_path, "w", encoding="utf-8") as f:
+        f.write("const MODULE_METADATA = ")
+        json.dump(metadata, f, indent=2)
+        f.write(";\n")
+    print(f"Wrote {js_path}")
 
 
 if __name__ == "__main__":

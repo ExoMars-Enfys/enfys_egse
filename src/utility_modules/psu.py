@@ -8,8 +8,7 @@ from datetime import datetime
 import serial
 
 # Local modules
-from core_modules import config as config
-from core_modules import constants as const
+from core_modules import egse_config
 import threading
 
 info_log = logging.getLogger("info_log")
@@ -33,7 +32,7 @@ def set_psu_command_in_flight(mode_state, in_flight: bool) -> None:
 
 def _queue_shutdown_snapshot(active_ebmode: bool) -> None:
     """Publish immediate all-off status so UI toggles reflect protection shutdown without waiting for next poll."""
-    if const.psu_queue is None:
+    if egse_config.psu_queue is None:
         return
     snapshot = {
         "TIME": datetime.now(),
@@ -63,7 +62,7 @@ def _queue_shutdown_snapshot(active_ebmode: bool) -> None:
                 "CH3_I": None,
             }
         )
-    const.psu_queue.put(snapshot)
+    egse_config.psu_queue.put(snapshot)
 
 
 def init_psu_comms(psu_com: str) -> serial.Serial:
@@ -266,8 +265,8 @@ def psu_monitor_thread(port, ebmode, stop_event, freq, hk_pause_event=None, mode
                         if not any_enabled:
                             on_since = None
                             transitioned_off = eb_was_on or rov_was_on
-                            if const.psu_queue is not None and transitioned_off:
-                                const.psu_queue.put(
+                            if egse_config.psu_queue is not None and transitioned_off:
+                                egse_config.psu_queue.put(
                                     {
                                         "TIME": datetime.now(),
                                         "STATUS": 0,
@@ -321,8 +320,8 @@ def psu_monitor_thread(port, ebmode, stop_event, freq, hk_pause_event=None, mode
                             "CH4_V": eb_v,
                             "CH4_I": eb_i,
                         }
-                        if const.psu_queue is not None:
-                            const.psu_queue.put(psu_readings)
+                        if egse_config.psu_queue is not None:
+                            egse_config.psu_queue.put(psu_readings)
                         try:
                             from utility_modules import eb_packet_utility
 
@@ -342,7 +341,7 @@ def psu_monitor_thread(port, ebmode, stop_event, freq, hk_pause_event=None, mode
 
                         # CH3 (ROV HTR) checks always apply
                         _voltage_mode = mode_state.get("voltage_mode", "NOM") if isinstance(mode_state, dict) else "NOM"
-                        _eb_v = const.BUS_VOLTAGES.get("EB", {})
+                        _eb_v = egse_config.BUS_VOLTAGES.get("EB", {})
                         ch3_min, ch3_max = _oob_bounds(_eb_v.get("CH3", {}), _voltage_mode)
                         ch4_min, ch4_max = _oob_bounds(_eb_v.get("CH4", {}), _voltage_mode)
                         if rov_htr_status and not (ch3_min < rov_htr_v < ch3_max):
@@ -385,8 +384,8 @@ def psu_monitor_thread(port, ebmode, stop_event, freq, hk_pause_event=None, mode
                         if ob_status == 0:
                             on_since = None
                             transitioned_off = ch1_was_on or ch2_was_on or ch3_was_on or ch4_was_on
-                            if const.psu_queue is not None and transitioned_off:
-                                const.psu_queue.put(
+                            if egse_config.psu_queue is not None and transitioned_off:
+                                egse_config.psu_queue.put(
                                     {
                                         "TIME": datetime.now(),
                                         "STATUS": 0,
@@ -444,8 +443,8 @@ def psu_monitor_thread(port, ebmode, stop_event, freq, hk_pause_event=None, mode
                             "CH4_V": ch4_v,
                             "CH4_I": ch4_i,
                         }
-                        if const.psu_queue is not None:
-                            const.psu_queue.put(psu_readings)
+                        if egse_config.psu_queue is not None:
+                            egse_config.psu_queue.put(psu_readings)
                         try:
                             from utility_modules import eb_packet_utility
 
@@ -461,7 +460,7 @@ def psu_monitor_thread(port, ebmode, stop_event, freq, hk_pause_event=None, mode
                             continue
 
                         _voltage_mode = mode_state.get("voltage_mode", "NOM") if isinstance(mode_state, dict) else "NOM"
-                        _ob_v = const.BUS_VOLTAGES.get("OB", {})
+                        _ob_v = egse_config.BUS_VOLTAGES.get("OB", {})
                         ch1_min, ch1_max = _oob_bounds(_ob_v.get("CH1", {}), _voltage_mode)
                         ch2_min, ch2_max = _oob_bounds(_ob_v.get("CH2", {}), _voltage_mode)
                         ch3_min, ch3_max = _oob_bounds(_ob_v.get("CH3", {}), _voltage_mode)
@@ -515,19 +514,19 @@ def setChannels(port, ebmode, voltage_mode: str = "NOM"):
         psu_log.info("Initialized PSU outputs to OFF for all channels")
 
         # Get bus voltages from constants
-        bus_voltages = const.BUS_VOLTAGES
+        bus_voltages = egse_config.BUS_VOLTAGES
         mode_key = "EB" if ebmode else "OB"
         channel_voltages = bus_voltages.get(mode_key, {})
 
         if not ebmode:
-            ch1_ovp = config.CH1_OVP
-            ch1_i = config.CH1_I
-            ch2_ovp = config.CH2_OVP
-            ch2_i = config.CH2_I
-            ch3_ovp = config.CH3_OVP
-            ch3_i = config.CH3_I
-            ch4_ovp = config.ROV_HTR_OVP
-            ch4_i = config.ROV_HTR_I
+            ch1_ovp = egse_config.CH1_OVP
+            ch1_i = egse_config.CH1_I
+            ch2_ovp = egse_config.CH2_OVP
+            ch2_i = egse_config.CH2_I
+            ch3_ovp = egse_config.CH3_OVP
+            ch3_i = egse_config.CH3_I
+            ch4_ovp = egse_config.ROV_HTR_OVP
+            ch4_i = egse_config.ROV_HTR_I
 
             # Get voltages from BUS_VOLTAGES using the selected voltage mode
             ch1_v = channel_voltages.get("CH1", {}).get(voltage_mode, channel_voltages.get("CH1", {}).get("NOM", 12.0))
@@ -564,10 +563,10 @@ def setChannels(port, ebmode, voltage_mode: str = "NOM"):
             port.reset_input_buffer()
 
         else:
-            ch3_ovp = config.ROV_HTR_OVP
-            ch3_i = config.ROV_HTR_I
-            ch4_ovp = config.EB_OVP
-            ch4_i = config.EB_I
+            ch3_ovp = egse_config.ROV_HTR_OVP
+            ch3_i = egse_config.ROV_HTR_I
+            ch4_ovp = egse_config.EB_OVP
+            ch4_i = egse_config.EB_I
 
             # Get voltages from BUS_VOLTAGES for EB mode using the selected voltage mode
             ch3_v = channel_voltages.get("CH3", {}).get(voltage_mode, channel_voltages.get("CH3", {}).get("NOM", 28.0))
@@ -623,9 +622,7 @@ def apply_voltage_mode(port, mode: str, current_mode: str):
     if not port:
         return
 
-    from core_modules import constants as constants_module
-
-    bus_voltages = constants_module.BUS_VOLTAGES
+    bus_voltages = egse_config.BUS_VOLTAGES
     mode_key = current_mode  # "OB" or "EB"
 
     if mode_key not in bus_voltages:

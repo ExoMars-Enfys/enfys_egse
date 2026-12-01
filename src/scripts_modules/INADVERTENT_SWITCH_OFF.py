@@ -4,7 +4,7 @@ import logging
 import time
 from typing import Any, Callable
 
-from core_modules import config
+from core_modules import eb_config
 from utility_modules import eb_interface, ebtcs
 from utility_modules import eb_packet_utility as ebpu
 from utility_modules.background_checks import switch_psu
@@ -180,7 +180,7 @@ def _enter_standby(interface: Any, label: str) -> None:
 
 def _verify_tec_setpoint(interface: Any, label: str) -> None:
 	sequence = ebpu.get_hk_sequence()
-	ebtcs.set_tec_setpoint(interface, 0x00, config.TEC_SETPOINT)
+	ebtcs.set_tec_setpoint(interface, 0x00, eb_config.TEC_SETPOINT)
 	time.sleep(2)
 	ebtcs.hk_request(interface, 0)
 	hk = ebpu.wait_for_fresh_hk(timeout=5.0, after_sequence=sequence)
@@ -190,8 +190,8 @@ def _verify_tec_setpoint(interface: Any, label: str) -> None:
 	readings["TEC_SETPOINT"] = actual
 	if actual is None:
 		errors.append("No fresh HK TEC_SETPOINT reading received")
-	elif int(actual) != config.TEC_SETPOINT:
-		errors.append(f"TEC_SETPOINT is 0x{int(actual):04X}; expected 0x{config.TEC_SETPOINT:04X}")
+	elif int(actual) != eb_config.TEC_SETPOINT:
+		errors.append(f"TEC_SETPOINT is 0x{int(actual):04X}; expected 0x{eb_config.TEC_SETPOINT:04X}")
 	_report_check_result(label, errors, readings)
 
 

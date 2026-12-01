@@ -16,8 +16,7 @@ import bitstruct
 
 # Local modules
 # core
-from core_modules import config as config
-from core_modules import constants as const
+from core_modules import egse_config
 from core_modules import tmstruct as tmstruct
 from utility_modules import comms as comms
 from utility_modules import tc as tc
@@ -415,7 +414,7 @@ def read_pkt(file_path, latest_only: bool = False):
             packet_id = (str(Path(file_path).resolve()), line_offsets[tm_index])
             hk.RS422_PACKET_ID = packet_id
             if set_latest_hk(hk, packet_id=packet_id):
-                const.hk_queue.put(hk)
+                egse_config.hk_queue.put(hk)
             last_hk = hk
             last_index = tm_index
             if latest_only:
@@ -430,7 +429,7 @@ def read_pkt(file_path, latest_only: bool = False):
             packet_id = (str(Path(file_path).resolve()), line_offsets[tm_index])
             post_hk.RS422_PACKET_ID = packet_id
             if set_latest_post(post_hk, packet_id=packet_id):
-                const.eb_post_queue.put(post_hk)
+                egse_config.eb_post_queue.put(post_hk)
             last_post_hk = post_hk
             if latest_only:
                 post_found = True
@@ -456,7 +455,7 @@ def read_pkt(file_path, latest_only: bool = False):
             cscience_data.SCI_PACKET_CRITICALITY = "Critical"
             cscience_data.TIME = datetime.now()
             cscience_data.RS422_PACKET_ID = (str(Path(file_path).resolve()), line_offsets[tm_index])
-            const.sci_queue.put(cscience_data)
+            egse_config.sci_queue.put(cscience_data)
             last_cscience_data = cscience_data
             if latest_only:
                 csc_found = True
@@ -471,7 +470,7 @@ def read_pkt(file_path, latest_only: bool = False):
             ncscience_data.SCI_PACKET_CRITICALITY = "Non-Critical"
             ncscience_data.TIME = datetime.now()
             ncscience_data.RS422_PACKET_ID = (str(Path(file_path).resolve()), line_offsets[tm_index])
-            const.sci_queue.put(ncscience_data)
+            egse_config.sci_queue.put(ncscience_data)
             last_ncscience_data = ncscience_data
             if latest_only:
                 ncsc_found = True

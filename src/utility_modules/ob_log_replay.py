@@ -156,10 +156,10 @@ class OBLogReplay:
 
     @property
     def model_name(self) -> str:
-        from core_modules import config
+        from core_modules import egse_config
 
         model_id = self._hk[0].payload[0] >> 5
-        return next(name for name in config.MODEL_OPTIONS if int(config.MODEL_BITMAPS[name], 2) == model_id)
+        return next(name for name in egse_config.MODEL_OPTIONS if int(egse_config.MODEL_BITMAPS[name], 2) == model_id)
 
     def _fail(self, message: str) -> NoReturn:
         self.last_error = message
@@ -216,7 +216,7 @@ class OBLogReplay:
 
     def publish_psu(self) -> None:
         """Publish recorded measurements through the normal PSU cache/GUI queue."""
-        from core_modules import constants as const
+        from core_modules import egse_config
         from utility_modules import eb_packet_utility
 
         with self._lock:
@@ -230,8 +230,8 @@ class OBLogReplay:
                 packet[f"{channel}_V"] = values["V"]
                 packet[f"{channel}_I"] = values["I"]
         eb_packet_utility.set_latest_psu(packet)
-        if const.psu_queue is not None:
-            const.psu_queue.put(packet)
+        if egse_config.psu_queue is not None:
+            egse_config.psu_queue.put(packet)
 
     def monitor_psu(self, stop_event: threading.Event) -> None:
         while not stop_event.is_set():

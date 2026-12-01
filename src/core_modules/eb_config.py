@@ -1,124 +1,27 @@
-import logging
-from datetime import datetime
-from pathlib import Path
-from queue import Queue
-from typing import Any
+"""EB test configuration."""
 
-from core_modules import config
+# EB heater enable cutoff: +40 C represented as a 12-bit TRP ADU.
+HEATER_ENABLE_MAX_TRP_ADU = 2196
+# TEC current configuration used by FFT and power-state verification.
+# Change these values together when a different TEC clamp is required.
+TEC_CURRENT_SETPOINT_ADU = 3550  # Commanded SET_TEC_CURRENT value (0x0E66)
+TEC_SETPOINT = 0xC018 #(-350C = 0xC018 - -65oC = 0xEEF7)
+TEC_EXPECTED_CURRENT_A = 0.90  # Expected measured EB_TEC_DRIVE_CURRENT, amps
+TEC_CURRENT_TOLERANCE_A = 0.05  # Allowed +/- current tolerance, amps
 
-# ----Initialisation--------------------------------------------------------------------------------
-DEBUG_LEVEL = logging.INFO
-DEFAULT_PREFIX = datetime.now().strftime("%Y%m%dT%H%M%S")
-DEFAULT_PATH = Path.cwd() / "logs" / DEFAULT_PREFIX
-DEFAULT_EB_PATH = r"C:\wdir\EB\EB_EGSE"
-DEFAULT_STARTUP_MODE = "OB"
-
-SCI_RESP_MARGIN = 0.020  # seconds
-LOG_PREFIX = DEFAULT_PREFIX
-LOG_PATH = DEFAULT_PATH
-
-# ----Program Variables-----------------------------------------------------------------------------
-# Set by EGSE.py do not write here.
-ACK_LOG_FH: Any = None
-CMD_LOG_FH: Any = None
-HK_LOG_FH: Any = None
-SCI_LOG_FH: Any = None
-
-# HK queue
-hk_queue = Queue(maxsize=100)
-# hk_explorer_queue = Queue(maxsize=100)  # Separate queue for HK parameter explorer
-eb_post_queue = Queue(maxsize=100)
-psu_queue = Queue(maxsize=100)
-sci_queue = Queue(maxsize=100)
-
-# ----Monitoring Limits-----------------------------------------------------------------------------
-# Real-space limits (engineering units) from TM reference table
-WLIM_EB_12V = (11.0, 13.0)
-ALIM_EB_12V = (10.5, 13.5)
-
-WLIM_EB_NEG12V = (-13.0, -11.0)
-ALIM_EB_NEG12V = (-13.5, -10.5)
-
-WLIM_EB_5V = (4.5, 5.5)
-ALIM_EB_5V = (4.0, 6.0)
-
-WLIM_EB_3V3 = (3.0, 3.45)
-ALIM_EB_3V3 = (3.0, 3.6)
-
-# EB TEC rail is upper-bound monitored only per table (low side not monitored)
-WLIM_EB_TEC_RAIL = (None, 3.25)
-ALIM_EB_TEC_RAIL = (None, 3.5)
-
-WLIM_EB_MCU_INTERNAL_TEMP = (-45, 125)
-ALIM_EB_MCU_INTERNAL_TEMP = (-50, 135)
-
-WLIM_EB_INTERNAL_TRP_TEMP = (-42, 70)
-ALIM_EB_INTERNAL_TRP_TEMP = (-45, 90)
-
-WLIM_EB_PSU_BOARD_TEMP = (-45, 110)
-ALIM_EB_PSU_BOARD_TEMP = (-50, 120)
-
-WLIM_3V3 = (3.0, 3.6)
-ALIM_3V3 = (2.85, 3.75)
-
-WLIM_1V5 = (1.425, 1.575)
-ALIM_1V5 = (1.35, 1.65)
-
-WLIM_TPR = (-45, +45)
-ALIM_TPR = (-50, +50)
-
-# ADU-space limits derived from conversion formulas in utility_modules/hk_conversions.py
-# and utility_modules/eb_packet_utility.py
-WLIM_EB_12V_ADU = (27463, 32456)
-ALIM_EB_12V_ADU = (26214, 33704)
-
-WLIM_EB_NEG12V_ADU = (28836, 34079)
-ALIM_EB_NEG12V_ADU = (27525, 35389)
-
-WLIM_EB_5V_ADU = (29445, 35988)
-ALIM_EB_5V_ADU = (26173, 39260)
-
-WLIM_EB_3V3_ADU = (39318, 45216)
-ALIM_EB_3V3_ADU = (39318, 47182)
-
-WLIM_EB_MCU_INTERNAL_TEMP_ADU = (13926, 24310)
-ALIM_EB_MCU_INTERNAL_TEMP_ADU = (13621, 24921)
-
-# EB thermistor ADU limits (decode_eb_trps conversion; temperature decreases with ADU)
-WLIM_EB_INTERNAL_TRP_TEMP_ADU = (30992, 65238)
-ALIM_EB_INTERNAL_TRP_TEMP_ADU = (21269, 65297)
-
-WLIM_EB_PSU_BOARD_TEMP_ADU = (14121, 65297)
-ALIM_EB_PSU_BOARD_TEMP_ADU = (11469, 65373)
-
-WLIM_3V3_ADU = (1500, 1800)
-ALIM_3V3_ADU = (1425, 1875)
-
-WLIM_1V5_ADU = (1425, 1575)
-ALIM_1V5_ADU = (1350, 1650)
-
-# OB thermistor ADU limits (adu_to_temp conversion)
-WLIM_TPR_ADU = (1849, 2212)
-ALIM_TPR_ADU = (1825, 2229)
-
-# ----Bus Voltage Settings-------------------------------------------------------------
-# Bus voltage settings for different modes and channels (Min, Nominal, Max)
-BUS_VOLTAGES = {
-    "OB": {
-        "CH1": {"MIN": 11.2, "NOM": 12.0, "MAX": 13.2},
-        "CH2": {"MIN": 11.2, "NOM": 12.0, "MAX": 13.2},
-        "CH3": {"MIN": 4.8, "NOM": 5.0, "MAX": 5.5},
-    },
-    "EB": {
-        "CH3": {"MIN": 26.0, "NOM": 28.0, "MAX": 29.4},
-        "CH4": {"MIN": 26.0, "NOM": 28.0, "MAX": 29.4},
-    },
+# Expected firmware/table CRCs reported in the EB POST packet. Keep in one
+# place so image/table updates only require a change here.
+POST_EXPECTED_CRC = {  # CRCs for combined patch v3.2.8 and v3.6.2
+    "ASW_IMAGE_1_CRC": 0xBAF7,
+    "ASW_IMAGE_2_CRC": 0xBC91,
+    "ASW_IMAGE_3_CRC": 0x4FD5,
+    "ASW_IMAGE_4_CRC": 0xE39A,
+    "ASW_IMAGE_5_CRC": 0x440F,
+    "BSW_IMAGE_CRC": 0xD2D7,
+    "MEASUREMENT_TABLE_CRC": 0x7952, # msrmt table v1.1.3_7952
 }
 
 # ----Power State Limits based on Model-------------------------------------------------------------
-# Keep the selectable model list in config so the UI and protocol config stay aligned.
-MODELS = list(config.MODEL_OPTIONS)
-
 # States whose MODEL_CONSUMPTION values already include heater (OB Heating) power.
 # When one of these states is used in consumption_check, heater sub-states (MechHTR/DetHTR)
 # must NOT be added again from verify_heater_states — they are already baked in.
@@ -295,27 +198,54 @@ PSU_MODEL_CONSUMPTION_BY_VOLTAGE_MA = {
         },
     },
 }
+# ----Monitoring Limits-----------------------------------------------------------------------------
+# Real-space limits (engineering units) from TM reference table
+WLIM_EB_12V = (11.0, 13.0)
+ALIM_EB_12V = (10.5, 13.5)
 
-# ----MMS Configuration-----------------------------------------------------------------------------
-# Session-only GUI mode for EB-only/no-OB tests. Applies the three no-OB masks
-# without disabling MMS or changing the individual script masks below.
-MMS_EB_ONLY_TEST_MODE: bool = False
+WLIM_EB_NEG12V = (-13.0, -11.0)
+ALIM_EB_NEG12V = (-13.5, -10.5)
 
-# When True, OB_GENERAL_ERROR in the EB ERROR_FLAGS is excluded from MMS trigger conditions.
-# OB_GENERAL_ERROR is a sticky bit that may linger after the OB error has already cleared.
-# Set to False to allow OB_GENERAL_ERROR to trigger MMS actions.
-MMS_MASK_OB_GENERAL_ERROR: bool = False
+WLIM_EB_5V = (4.5, 5.5)
+ALIM_EB_5V = (4.0, 6.0)
 
-# When True, all OB voltage/temperature limit checks (OB FPGA rails and OB thermistors)
-# are excluded from MMS trigger conditions. Intended for EB-only runs without an OB
-# attached, where every OB channel reads out of limits.
-MMS_MASK_OB_LIMIT_CHECKS: bool = False
+WLIM_EB_3V3 = (3.0, 3.45)
+ALIM_EB_3V3 = (3.0, 3.6)
 
-# When True, OB_UNRESPONSIVE in the EB ERROR_FLAGS is excluded from MMS trigger
-# conditions. Intended for EB-only runs where the EB flags the missing OB.
-MMS_MASK_OB_UNRESPONSIVE: bool = False
+# EB TEC rail is upper-bound monitored only per table (low side not monitored)
+WLIM_EB_TEC_RAIL = (None, 3.25)
+ALIM_EB_TEC_RAIL = (None, 3.5)
 
-# When True, RS485_RECEIVE_ERROR and RS485_TRANSMIT_ERROR in the EB ERROR_FLAGS
-# are excluded from MMS trigger conditions. RS485 is the EB<->OB interface, so
-# these bits can assert when running without an OB attached.
-MMS_MASK_RS485_ERRORS: bool = False
+WLIM_EB_MCU_INTERNAL_TEMP = (-45, 125)
+ALIM_EB_MCU_INTERNAL_TEMP = (-50, 135)
+
+WLIM_EB_INTERNAL_TRP_TEMP = (-42, 70)
+ALIM_EB_INTERNAL_TRP_TEMP = (-45, 90)
+
+WLIM_EB_PSU_BOARD_TEMP = (-45, 110)
+ALIM_EB_PSU_BOARD_TEMP = (-50, 120)
+
+# ADU-space limits derived from conversion formulas in utility_modules/hk_conversions.py
+# and utility_modules/eb_packet_utility.py
+WLIM_EB_12V_ADU = (27463, 32456)
+ALIM_EB_12V_ADU = (26214, 33704)
+
+WLIM_EB_NEG12V_ADU = (28836, 34079)
+ALIM_EB_NEG12V_ADU = (27525, 35389)
+
+WLIM_EB_5V_ADU = (29445, 35988)
+ALIM_EB_5V_ADU = (26173, 39260)
+
+WLIM_EB_3V3_ADU = (39318, 45216)
+ALIM_EB_3V3_ADU = (39318, 47182)
+
+WLIM_EB_MCU_INTERNAL_TEMP_ADU = (13926, 24310)
+ALIM_EB_MCU_INTERNAL_TEMP_ADU = (13621, 24921)
+
+# EB thermistor ADU limits (decode_eb_trps conversion; temperature decreases with ADU)
+WLIM_EB_INTERNAL_TRP_TEMP_ADU = (30992, 65238)
+ALIM_EB_INTERNAL_TRP_TEMP_ADU = (21269, 65297)
+
+WLIM_EB_PSU_BOARD_TEMP_ADU = (14121, 65297)
+ALIM_EB_PSU_BOARD_TEMP_ADU = (11469, 65373)
+

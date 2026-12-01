@@ -1,17 +1,16 @@
-from __future__ import annotations
+"""Configuration-backed monitoring limit registry.
 
-"""Constants-backed monitoring limit registry.
-
-``core_modules.constants`` is the only source of numeric warning/alarm
-thresholds.  Widgets and runtime protection code consume the typed specs in
-this module so the parameter mapping is defined once and cannot drift between
-plots, metric cards, logs, FDIR latching, and PSU protection.
+EB and OB configuration modules are the sources of numeric warning/alarm
+thresholds. Widgets and runtime protection code consume the typed specs in
+this module so the parameter mapping is defined once.
 """
+
+from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Iterable
 
-from core_modules import constants as const
+from core_modules import eb_config, ob_config
 
 
 LimitValue = float | None
@@ -80,12 +79,12 @@ class ObFdirParameter:
 def _pair(value: Any, name: str) -> Bounds:
     """Normalise a two-ended limit while preserving open ``None`` bounds.
 
-    ``constants.py`` uses ``None`` for one-sided checks (for example the TEC
+    Configuration uses ``None`` for one-sided checks (for example the TEC
     rail alarm).  A missing lower or upper endpoint therefore means
     "unbounded" rather than invalid configuration.
     """
     if not isinstance(value, (tuple, list)) or len(value) != 2:
-        raise RuntimeError(f"constants.py {name} must be a two-value tuple")
+        raise RuntimeError(f"{name} must be a two-value tuple")
 
     def _endpoint(raw: Any) -> LimitValue:
         if raw is None:
@@ -93,18 +92,18 @@ def _pair(value: Any, name: str) -> Bounds:
         try:
             return float(raw)
         except (TypeError, ValueError) as exc:
-            raise RuntimeError(f"constants.py {name} endpoints must be numeric or None") from exc
+            raise RuntimeError(f"{name} endpoints must be numeric or None") from exc
 
     low, high = _endpoint(value[0]), _endpoint(value[1])
     if low is not None and high is not None and low > high:
-        raise RuntimeError(f"constants.py {name} must be ordered low <= high")
+        raise RuntimeError(f"{name} must be ordered low <= high")
     return (low, high)
 
 
-def _const_pair(name: str) -> Bounds:
-    if not hasattr(const, name):
-        raise RuntimeError(f"constants.py is missing required monitoring limit {name}")
-    return _pair(getattr(const, name), name)
+def _config_pair(config: Any, name: str) -> Bounds:
+    if not hasattr(config, name):
+        raise RuntimeError(f"Configuration is missing required monitoring limit {name}")
+    return _pair(getattr(config, name), name)
 
 
 def _required(value: Bounds | None, key: str, kind: str) -> Bounds:
@@ -121,36 +120,36 @@ def _required_finite(value: Bounds | None, key: str, kind: str) -> FiniteBounds:
     return (float(low), float(high))
 
 
-def _full_limit(key: str, unit: str, prefix: str) -> MonitoringLimit:
+def _full_limit(key: str, unit: str, prefix: str, config: Any) -> MonitoringLimit:
     return MonitoringLimit(
         key=key,
         unit=unit,
-        warning_real=_const_pair(f"WLIM_{prefix}"),
-        alarm_real=_const_pair(f"ALIM_{prefix}"),
-        warning_adu=_const_pair(f"WLIM_{prefix}_ADU"),
-        alarm_adu=_const_pair(f"ALIM_{prefix}_ADU"),
+        warning_real=_config_pair(config, f"WLIM_{prefix}"),
+        alarm_real=_config_pair(config, f"ALIM_{prefix}"),
+        warning_adu=_config_pair(config, f"WLIM_{prefix}_ADU"),
+        alarm_adu=_config_pair(config, f"ALIM_{prefix}_ADU"),
     )
 
 
 MONITORING_LIMITS: dict[str, MonitoringLimit] = {
     # EB analogue housekeeping
-    "eb_12v": _full_limit("eb_12v", "V", "EB_12V"),
-    "eb_neg12v": _full_limit("eb_neg12v", "V", "EB_NEG12V"),
-    "eb_5v": _full_limit("eb_5v", "V", "EB_5V"),
-    "eb_3v3": _full_limit("eb_3v3", "V", "EB_3V3"),
-    "eb_mcu_temp": _full_limit("eb_mcu_temp", "°C", "EB_MCU_INTERNAL_TEMP"),
-    "eb_internal_temp": _full_limit("eb_internal_temp", "°C", "EB_INTERNAL_TRP_TEMP"),
-    "eb_psu_temp": _full_limit("eb_psu_temp", "°C", "EB_PSU_BOARD_TEMP"),
+    "eb_12v": _full_limit("eb_12v", "V", "EB_12V", eb_config),
+    "eb_neg12v": _full_limit("eb_neg12v", "V", "EB_NEG12V", eb_config),
+    "eb_5v": _full_limit("eb_5v", "V", "EB_5V", eb_config),
+    "eb_3v3": _full_limit("eb_3v3", "V", "EB_3V3", eb_config),
+    "eb_mcu_temp": _full_limit("eb_mcu_temp", "°C", "EB_MCU_INTERNAL_TEMP", eb_config),
+    "eb_internal_temp": _full_limit("eb_internal_temp", "°C", "EB_INTERNAL_TRP_TEMP", eb_config),
+    "eb_psu_temp": _full_limit("eb_psu_temp", "°C", "EB_PSU_BOARD_TEMP", eb_config),
     # The MMS TEC rail currently has an alarm band only.
     "eb_tec_rail": MonitoringLimit(
         key="eb_tec_rail",
         unit="V",
-        alarm_real=_const_pair("ALIM_EB_TEC_RAIL"),
+        alarm_real=_config_pair(eb_config, "ALIM_EB_TEC_RAIL"),
     ),
     # Standalone OB analogue housekeeping
-    "ob_3v3": _full_limit("ob_3v3", "V", "3V3"),
-    "ob_1v5": _full_limit("ob_1v5", "V", "1V5"),
-    "ob_trp": _full_limit("ob_trp", "°C", "TPR"),
+    "ob_3v3": _full_limit("ob_3v3", "V", "3V3", ob_config),
+    "ob_1v5": _full_limit("ob_1v5", "V", "1V5", ob_config),
+    "ob_trp": _full_limit("ob_trp", "°C", "TPR", ob_config),
 }
 
 
@@ -172,7 +171,7 @@ def get_limit(key: str) -> MonitoringLimit:
 
 
 def metric_limit_kwargs(key: str) -> dict[str, Bounds | None]:
-    """Return the four ``MetricSpec`` limit fields for one constants-backed key."""
+    """Return the four ``MetricSpec`` limit fields for one configured key."""
     spec = get_limit(key)
     return {
         "bounds": spec.warning_real,
@@ -183,7 +182,7 @@ def metric_limit_kwargs(key: str) -> dict[str, Bounds | None]:
 
 
 def mms_alarm_limits() -> dict[str, Bounds]:
-    """Build the MMS alarm mapping from the same constants-backed registry.
+    """Build the MMS alarm mapping from the shared configured registry.
 
     FPGA core is the OB 1V5 rail and FPGA I/O is the OB 3V3 rail.
     """
@@ -212,7 +211,7 @@ def recommended_plot_limits(
     padding_fraction: float = 0.15,
     minimum_padding: float | None = None,
 ) -> Bounds:
-    """Derive a plot y-range from constants-backed outer alarm bounds."""
+    """Derive a plot y-range from configured outer alarm bounds."""
     mode = str(display_mode).upper()
     bounds: list[Bounds] = []
     for key in keys:

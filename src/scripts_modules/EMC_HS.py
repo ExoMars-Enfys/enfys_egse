@@ -4,7 +4,7 @@ import logging
 import time
 from queue import Empty
 
-from core_modules import config
+from core_modules import eb_config
 from utility_modules import eb_interface, ebtcs
 from utility_modules import eb_packet_utility as ebpu
 from widget_modules import ui_runtime_controller
@@ -20,7 +20,7 @@ def run_emc_hs(verification : bool = False) -> None:
     # Set delay between TCs (t 500 in script, but handled by ebtcs flow control)
 
     # Set TEC closed loop control setpoint to -35C
-    ebtcs.set_tec_setpoint(interface, 0x0, config.TEC_SETPOINT)
+    ebtcs.set_tec_setpoint(interface, 0x0, eb_config.TEC_SETPOINT)
     ebtcs.hk_request(interface, 0)
     time.sleep(1)
     try:
@@ -28,10 +28,10 @@ def run_emc_hs(verification : bool = False) -> None:
     except Empty as exc:
         raise AssertionError("EMC_HE: missing HK queue data after TEC setpoint") from exc
     tec_setpoint = getattr(latest_hk, "TEC_SETPOINT", None)
-    if tec_setpoint != config.TEC_SETPOINT:
+    if tec_setpoint != eb_config.TEC_SETPOINT:
         raise AssertionError(
             f"EMC_HE: TEC_SETPOINT not set as expected "
-            f"(got {tec_setpoint:#06x}, expected {config.TEC_SETPOINT:#06x})"
+            f"(got {tec_setpoint:#06x}, expected {eb_config.TEC_SETPOINT:#06x})"
         )
     info_log.info(f"TEC setpoint confirmed: {tec_setpoint:#06x}")
 

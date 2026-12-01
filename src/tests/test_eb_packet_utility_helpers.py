@@ -152,9 +152,9 @@ def test_read_pkt_processes_all_packet_types_and_skips_bad_rows(
     hk_queue = _CaptureQueue()
     post_queue = _CaptureQueue()
     sci_queue = _CaptureQueue()
-    monkeypatch.setattr(epu.const, "hk_queue", hk_queue)
-    monkeypatch.setattr(epu.const, "eb_post_queue", post_queue)
-    monkeypatch.setattr(epu.const, "sci_queue", sci_queue)
+    monkeypatch.setattr(epu.egse_config, "hk_queue", hk_queue)
+    monkeypatch.setattr(epu.egse_config, "eb_post_queue", post_queue)
+    monkeypatch.setattr(epu.egse_config, "sci_queue", sci_queue)
 
     rows = [
         "Telemetry Data:",
@@ -249,9 +249,9 @@ def test_read_pkt_latest_only_prefers_latest_packet_of_each_type(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_packet_decoders(monkeypatch)
-    monkeypatch.setattr(epu.const, "hk_queue", _CaptureQueue())
-    monkeypatch.setattr(epu.const, "eb_post_queue", _CaptureQueue())
-    monkeypatch.setattr(epu.const, "sci_queue", _CaptureQueue())
+    monkeypatch.setattr(epu.egse_config, "hk_queue", _CaptureQueue())
+    monkeypatch.setattr(epu.egse_config, "eb_post_queue", _CaptureQueue())
+    monkeypatch.setattr(epu.egse_config, "sci_queue", _CaptureQueue())
 
     entries = [
         (0x1, 1),
@@ -286,9 +286,9 @@ def test_rereading_latest_hk_does_not_publish_duplicate_or_advance_sequence(
 ) -> None:
     monkeypatch.setattr(epu, "parse_eb_hk", lambda _packet: SimpleNamespace())
     hk_queue = _CaptureQueue()
-    monkeypatch.setattr(epu.const, "hk_queue", hk_queue)
-    monkeypatch.setattr(epu.const, "eb_post_queue", _CaptureQueue())
-    monkeypatch.setattr(epu.const, "sci_queue", _CaptureQueue())
+    monkeypatch.setattr(epu.egse_config, "hk_queue", hk_queue)
+    monkeypatch.setattr(epu.egse_config, "eb_post_queue", _CaptureQueue())
+    monkeypatch.setattr(epu.egse_config, "sci_queue", _CaptureQueue())
     monkeypatch.setattr(epu, "_latest_hk_packet_id", None)
     monkeypatch.setattr(epu, "_hk_sequence", 0)
 
@@ -310,9 +310,9 @@ def test_post_packet_identity_distinguishes_new_identical_packets_from_rereads(
 ) -> None:
     _patch_packet_decoders(monkeypatch)
     post_queue = _CaptureQueue()
-    monkeypatch.setattr(epu.const, "hk_queue", _CaptureQueue())
-    monkeypatch.setattr(epu.const, "eb_post_queue", post_queue)
-    monkeypatch.setattr(epu.const, "sci_queue", _CaptureQueue())
+    monkeypatch.setattr(epu.egse_config, "hk_queue", _CaptureQueue())
+    monkeypatch.setattr(epu.egse_config, "eb_post_queue", post_queue)
+    monkeypatch.setattr(epu.egse_config, "sci_queue", _CaptureQueue())
 
     payload = _payload(0x3, 7)
     path = tmp_path / "repeated-post.log"

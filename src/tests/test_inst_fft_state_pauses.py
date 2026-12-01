@@ -4,9 +4,18 @@ from unittest.mock import Mock
 
 import pytest
 
-from core_modules import config
+from core_modules import eb_config
 from scripts_modules import INST_FFT as fft
 from widget_modules import ui_runtime_controller as urc
+
+
+def test_inst_heater_checks_use_eb_config_cutoff(monkeypatch):
+    monkeypatch.setattr(fft.eb_config, "HEATER_ENABLE_MAX_TRP_ADU", 100)
+
+    assert fft._mech_heater_allowed({"MECH": 101, "MOTOR": 100, "DET": 101})
+    assert not fft._mech_heater_allowed({"MECH": 101, "MOTOR": 101, "DET": 100})
+    assert fft._det_heater_allowed({"MECH": 101, "MOTOR": 101, "DET": 100})
+    assert not fft._det_heater_allowed({"MECH": 100, "MOTOR": 100, "DET": 101})
 
 
 @pytest.mark.parametrize("failed", [False, True])
@@ -126,7 +135,7 @@ def test_pull_post_after_ret_does_not_consume_ui_packet_queue(monkeypatch):
     post_queue = Queue()
     queued_post = object()
     post_queue.put(queued_post)
-    monkeypatch.setattr(urc.const, "eb_post_queue", post_queue)
+    monkeypatch.setattr(urc.egse_config, "eb_post_queue", post_queue)
     monkeypatch.setattr(urc.eb_packet_utility, "get_latest_post", lambda: post)
 
     assert urc.pull_post_after_ret(timeout_s=0.1) is post
@@ -139,7 +148,7 @@ def test_pull_post_after_ret_can_require_fresh_packet_without_draining_ui_queue(
     queued_post = object()
     post_queue.put(queued_post)
     wait_for_fresh_post = Mock(return_value=post)
-    monkeypatch.setattr(urc.const, "eb_post_queue", post_queue)
+    monkeypatch.setattr(urc.egse_config, "eb_post_queue", post_queue)
     monkeypatch.setattr(urc.eb_packet_utility, "wait_for_fresh_post", wait_for_fresh_post)
     monkeypatch.setattr(urc.eb_packet_utility, "get_post_sequence", lambda: 8)
 
@@ -210,7 +219,7 @@ def test_power_state_report_uses_the_verified_samples(monkeypatch, failed):
 def test_state7_uses_windowed_psu_check_and_motion_samples(monkeypatch, failed):
     hk = SimpleNamespace(
         CURRENT_OPERATING_STATE=5,
-        EB_TEC_DRIVE_CURRENT=round(config.TEC_EXPECTED_CURRENT_A / 0.0000162),
+        EB_TEC_DRIVE_CURRENT=round(eb_config.TEC_EXPECTED_CURRENT_A / 0.0000162),
         INSTR_STATUS_FLAGS=SimpleNamespace(
             OB_MECHANISM_BOARD_ENABLED=1,
             OB_DETECTOR_BOARD_ENABLED=1,
@@ -333,9 +342,9 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
     monkeypatch.setattr(fft.ebpu, "get_hk_sequence", lambda: 10)
     monkeypatch.setattr(fft.ebpu, "get_psu_sequence", lambda: 20)
     monkeypatch.setattr(fft.time, "sleep", lambda _seconds: None)
-    monkeypatch.setattr(config, "TEC_CURRENT_SETPOINT_ADU", 10000)
-    monkeypatch.setattr(config, "TEC_EXPECTED_CURRENT_A", 0.162)
-    monkeypatch.setattr(config, "TEC_CURRENT_TOLERANCE_A", 0.01)
+    monkeypatch.setattr(eb_config, "TEC_CURRENT_SETPOINT_ADU", 10000)
+    monkeypatch.setattr(eb_config, "TEC_EXPECTED_CURRENT_A", 0.162)
+    monkeypatch.setattr(eb_config, "TEC_CURRENT_TOLERANCE_A", 0.01)
     monkeypatch.setattr(urc, "abortible_sleep", Mock())
     monkeypatch.setattr(urc, "perform_homing_check_sync", Mock())
     monkeypatch.setattr(fft.ebtcs, "ob_park", lambda *_args: park_events.append("park"))
@@ -381,9 +390,10 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
     first_acquisition_index = acquisition_events.index("acquisition")
     assert acquisition_events[first_acquisition_index - 1] == "confirmation"
     assert acquisition_events.index(("pause", "1st Dark Scan. Click to continue once ready.")) < first_acquisition_index
-    assert confirmation_calls == [
-        ("", {"title": "", "confirm_label": "Continue", "cancel_label": "Abort"})
-    ]
+    assert len(confirmation_calls) == 1
+    _, confirmation_options = confirmation_calls[0]
+    assert confirmation_options["confirm_label"] == "Continue"
+    assert confirmation_options["cancel_label"] == "Abort"
     assert park_events == ["park", "check", "repeat"] * 3
     assert park_check.call_count == 3
     assert all(call.kwargs["after_hk_sequence"] == 10 for call in park_check.call_args_list)

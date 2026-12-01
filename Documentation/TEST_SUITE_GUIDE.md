@@ -386,7 +386,7 @@ assert any("FDIR_WARNING_FLAGS not 0" in detail for detail in result["details"])
 
 # 3. test_monitoring_limit_conversions.py
 
-**Module:** `utility_modules`, `widget_modules.metrics_card_widget`, `core_modules.constants`  
+**Module:** `utility_modules`, `widget_modules.metrics_card_widget`, `core_modules.eb_config`, `core_modules.ob_config`<br>
 **System:** Conversion between raw ADU (Analog-to-Digital Unit) values and physical units (Volts, Celsius)
 
 ## Key Concept: Why This Matters

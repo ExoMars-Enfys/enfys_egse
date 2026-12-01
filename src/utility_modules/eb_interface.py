@@ -16,8 +16,7 @@ from pywinauto.keyboard import send_keys
 
 # Local modules
 # core
-from core_modules import config as config
-from core_modules import constants as const
+from core_modules import egse_config
 
 # utilities
 from utility_modules import comms as comms
@@ -32,7 +31,7 @@ info_log = logging.getLogger("info_log")
 
 
 class EGSEInterface:
-    def __init__(self, egse_path: str | Path = const.DEFAULT_EB_PATH):
+    def __init__(self, egse_path: str | Path = egse_config.DEFAULT_EB_PATH):
         """Interface class to manage interactions with the EB EGSE tools, including starting/stopping the tools and sending commands via typecasting."""
         self.egse_path = Path(egse_path)
         self.process_handle = None
@@ -402,7 +401,7 @@ def _copy_session_logs_from_dir(
 
 def sync_egse_session_logs(logger: Any) -> None:
     """Copy EB external logs (CmdTool and RS422) into this app session log folder."""
-    session_dir = Path(const.LOG_PATH)
+    session_dir = Path(egse_config.LOG_PATH)
     session_dir.mkdir(parents=True, exist_ok=True)
 
     base_dir = get_egse_interface().egse_path

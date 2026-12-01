@@ -7,8 +7,7 @@ from datetime import datetime
 
 # Local modules
 # core
-from core_modules import config as config
-from core_modules import constants as const
+from core_modules import egse_config
 
 # utilities
 from utility_modules import comms as comms
@@ -30,16 +29,16 @@ beyond that should be done at a higher level, such as in the main script or send
 def send_tc(port, cmd_bytes: bytes, cmd_type):
     """Method to send a TC command to the EGSE. This method also logs the command to a file with a timestamp."""
     # TODO: Would be nice to have a way to also include the short name of the command in the log.
-    const.CMD_LOG_FH.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])
-    const.CMD_LOG_FH.write(f"{cmd_type} - {bytes.hex(cmd_bytes, ' ', 2)}\n")
+    egse_config.CMD_LOG_FH.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])
+    egse_config.CMD_LOG_FH.write(f"{cmd_type} - {bytes.hex(cmd_bytes, ' ', 2)}\n")
     port.write(cmd_bytes)
     return
 
 
 def verify_ack_hdr(parsed):
     """This function verifies the header parameters in the ACK response. If any of the parameters do not match the expected values, then a error condition is raised."""
-    if parsed.MOD_ID != config.EXP_MODEL_ID:
-        info_log.error(f"ACK MOD_ID does not match expected. Got: {parsed.MOD_ID}, Expected: {config.EXP_MODEL_ID}")
+    if parsed.MOD_ID != egse_config.EXP_MODEL_ID:
+        info_log.error(f"ACK MOD_ID does not match expected. Got: {parsed.MOD_ID}, Expected: {egse_config.EXP_MODEL_ID}")
 
     if parsed.UNUSED1 != 0:
         info_log.error(f"ACK UNUSED1 does not match expected. Got: {parsed.UNUSED1}, Expected: 0")
@@ -691,7 +690,7 @@ def sci_request(port, sci_adc_samp, sci_adc_skip, verify_resp=True):
 
     ## --- Get Response and check type ---
     # Wait for Sci to be generated
-    delay = (sci_adc_samp + sci_adc_skip) * 8 * 16 * 1e-6 + const.SCI_RESP_MARGIN
+    delay = (sci_adc_samp + sci_adc_skip) * 8 * 16 * 1e-6 + egse_config.SCI_RESP_MARGIN
     time.sleep(delay)
     sci_bytes = tm.get_response(port, 29)
     sci = tm.Response(sci_bytes)

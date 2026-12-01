@@ -7,7 +7,7 @@ import time
 import serial
 
 import scripts_modules.measurement_table as mt
-from core_modules import constants as const
+from core_modules import egse_config
 from egse_dump_decoder import EGSEDumpDecoder
 from scripts_modules import sequences as sq
 from utility_modules import tc, tm
@@ -653,18 +653,18 @@ def convert_logs() -> None:
     """
     event_log.info("Running abu convert_logs")
 
-    if const.HK_LOG_FH is None:
+    if egse_config.HK_LOG_FH is None:
         event_log.info("No HK log is present - skipping conversion")
     else:
-        const.HK_LOG_FH.flush()
+        egse_config.HK_LOG_FH.flush()
         printed_header = False
 
         # This is a bit fiddly - the TM classes log if *_FH is not None,
         # and we don't want that, otherwise they'll log infinite data as
         # we read them back in. So we take a copy and temporarily set
         # *_FH to None.
-        temp_hk_log_fh = const.HK_LOG_FH
-        const.HK_LOG_FH = None
+        temp_hk_log_fh = egse_config.HK_LOG_FH
+        egse_config.HK_LOG_FH = None
 
         # Get a name for the CSV file.
         csvname = pathlib.Path(temp_hk_log_fh.name).with_suffix(".csv")
@@ -689,17 +689,17 @@ def convert_logs() -> None:
             event_log.info(f"Stored {rows} HK row(s) into {csv_file.name}")
 
             # Restore HK_LOG_FH from the copy.
-            const.HK_LOG_FH = temp_hk_log_fh
+            egse_config.HK_LOG_FH = temp_hk_log_fh
 
-    if const.SCI_LOG_FH is None:
+    if egse_config.SCI_LOG_FH is None:
         event_log.info("No Science log is present - skipping conversion")
     else:
-        const.SCI_LOG_FH.flush()
+        egse_config.SCI_LOG_FH.flush()
         printed_header = False
 
         # As above, do a little dance with file handles.
-        temp_sci_log_fh = const.SCI_LOG_FH
-        const.SCI_LOG_FH = None
+        temp_sci_log_fh = egse_config.SCI_LOG_FH
+        egse_config.SCI_LOG_FH = None
 
         csvname = pathlib.Path(temp_sci_log_fh.name).with_suffix(".csv")
         event_log.info(f"Writing science data to {csvname}")
@@ -717,7 +717,7 @@ def convert_logs() -> None:
                 print(timeofday, end=",", file=csv_file)
                 print(entry.csv(decoder.default_fields_per_type[type(entry)]), file=csv_file)
             event_log.info(f"Stored {rows} science row(s) into {csv_file.name}")
-            const.SCI_LOG_FH = temp_sci_log_fh
+            egse_config.SCI_LOG_FH = temp_sci_log_fh
 
 
 def move_off_endstops(port: serial.rs485.RS485) -> None:

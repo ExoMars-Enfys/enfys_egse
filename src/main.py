@@ -12,8 +12,7 @@ from nicegui import app, ui
 
 # Local modules
 # core
-from core_modules import config as config
-from core_modules import constants as const
+from core_modules import egse_config
 from core_modules import tmstruct as tmstruct
 
 # utilities
@@ -39,14 +38,14 @@ def init_arparse() -> argparse.ArgumentParser:
         prog="ob_egse",
         description="Executes the OB EGSE either in script mode or with the streamlit GUI.",
     )
-    parser.add_argument("-prefix", type=ascii, default=const.DEFAULT_PREFIX)
-    parser.add_argument("-com", type=int, default=config.DEFAULT_COM_PORT)
-    parser.add_argument("-psuport", type=int, default=config.PSU_COM_PORT)
-    parser.add_argument("-basedir", type=Path, default=const.DEFAULT_PATH)
+    parser.add_argument("-prefix", type=ascii, default=egse_config.DEFAULT_PREFIX)
+    parser.add_argument("-com", type=int, default=egse_config.DEFAULT_OB_COM_PORT)
+    parser.add_argument("-psuport", type=int, default=egse_config.PSU_COM_PORT)
+    parser.add_argument("-basedir", type=Path, default=egse_config.DEFAULT_PATH)
     parser.add_argument("-np", "--nopsu", action="store_true")
     parser.add_argument("-s", "--script", action="store_true")
     parser.add_argument("--reload", action="store_true", help="Enable NiceGUI hot reload for development")
-    parser.add_argument("-m", "--mode", type=str, default=const.DEFAULT_STARTUP_MODE, choices=["EB", "OB"])
+    parser.add_argument("-m", "--mode", type=str, default=egse_config.DEFAULT_STARTUP_MODE, choices=["EB", "OB"])
     parser.add_argument(
         "--ob-replay", type=Path,
         help="Run the OB GUI without hardware using an OB run folder or matching CMD log",
@@ -55,26 +54,28 @@ def init_arparse() -> argparse.ArgumentParser:
 
 
 def setup_logs() -> tuple[logging.Logger, logging.Logger, logging.Logger]:
-    if const.LOG_PATH == const.DEFAULT_PATH:
-        const.LOG_PATH.mkdir(parents=True, exist_ok=True)
+    if egse_config.LOG_PATH == egse_config.DEFAULT_PATH:
+        egse_config.LOG_PATH.mkdir(parents=True, exist_ok=True)
 
-    event_log, info_log, psu_log = egse_logger.get_loggers(const.LOG_PATH, const.LOG_PREFIX, const.DEBUG_LEVEL)
+    event_log, info_log, psu_log = egse_logger.get_loggers(
+        egse_config.LOG_PATH, egse_config.LOG_PREFIX, egse_config.DEBUG_LEVEL
+    )
 
     # Create ACK Byte Log
-    ack_log_name = const.DEFAULT_PREFIX + "_ACK.LOG"
-    const.ACK_LOG_FH = open(const.LOG_PATH / ack_log_name, "a+", encoding="utf-8")
+    ack_log_name = egse_config.DEFAULT_PREFIX + "_ACK.LOG"
+    egse_config.ACK_LOG_FH = open(egse_config.LOG_PATH / ack_log_name, "a+", encoding="utf-8")
 
     # Create CMD Byte Log
-    cmd_log_name = const.DEFAULT_PREFIX + "_CMD.LOG"
-    const.CMD_LOG_FH = open(const.LOG_PATH / cmd_log_name, "a+", encoding="utf-8")
+    cmd_log_name = egse_config.DEFAULT_PREFIX + "_CMD.LOG"
+    egse_config.CMD_LOG_FH = open(egse_config.LOG_PATH / cmd_log_name, "a+", encoding="utf-8")
 
     # Create HK Byte Log
-    hk_log_name = const.DEFAULT_PREFIX + "_HK.LOG"
-    const.HK_LOG_FH = open(const.LOG_PATH / hk_log_name, "a+", encoding="utf-8")
+    hk_log_name = egse_config.DEFAULT_PREFIX + "_HK.LOG"
+    egse_config.HK_LOG_FH = open(egse_config.LOG_PATH / hk_log_name, "a+", encoding="utf-8")
 
     # Create SCI Byte Log
-    sci_log_name = const.DEFAULT_PREFIX + "_SCI.LOG"
-    const.SCI_LOG_FH = open(const.LOG_PATH / sci_log_name, "a+", encoding="utf-8")
+    sci_log_name = egse_config.DEFAULT_PREFIX + "_SCI.LOG"
+    egse_config.SCI_LOG_FH = open(egse_config.LOG_PATH / sci_log_name, "a+", encoding="utf-8")
 
     return (event_log, info_log, psu_log)
 
@@ -93,7 +94,12 @@ def clean_exit(ob_port, psu_port, event_log, stop_event=None, psu_thread=None):
         psu_thread.join(timeout=1.0)
 
     # 3. Safely flush and close byte logging handles
-    for handle in (const.ACK_LOG_FH, const.CMD_LOG_FH, const.HK_LOG_FH, const.SCI_LOG_FH):
+    for handle in (
+        egse_config.ACK_LOG_FH,
+        egse_config.CMD_LOG_FH,
+        egse_config.HK_LOG_FH,
+        egse_config.SCI_LOG_FH,
+    ):
         if handle is not None:
             handle.close()
 
@@ -142,8 +148,8 @@ def main(gui_runner: Callable[[bool], None] | None = None) -> None:
         validate_com_port_selection(rs485_com, psu_com, nopsu=args.nopsu)
 
     # Setup loggers
-    const.LOG_PREFIX = str(args.prefix).strip("'")
-    const.LOG_PATH = args.basedir
+    egse_config.LOG_PREFIX = str(args.prefix).strip("'")
+    egse_config.LOG_PATH = args.basedir
     (event_log, info_log, psu_log) = setup_logs()
 
     psu_lock = threading.Lock()
@@ -171,7 +177,7 @@ def main(gui_runner: Callable[[bool], None] | None = None) -> None:
     psu_thread = threading.Thread(
         target=replay.monitor_psu if replay is not None else psu.psu_monitor_thread,
         args=(stop_event,) if replay is not None else (
-            psu_port, startup_eb_mode, stop_event, config.PSU_LOGGING_FREQ, hk_pause_event, psu_mode_state, psu_lock
+            psu_port, startup_eb_mode, stop_event, egse_config.PSU_LOGGING_FREQ, hk_pause_event, psu_mode_state, psu_lock
         ),
         daemon=True,
     )
@@ -208,7 +214,7 @@ def main(gui_runner: Callable[[bool], None] | None = None) -> None:
     psu_thread = threading.Thread(
         target=replay.monitor_psu if replay is not None else psu.psu_monitor_thread,
         args=(stop_event,) if replay is not None else (
-            psu_port, startup_eb_mode, stop_event, config.PSU_LOGGING_FREQ, hk_pause_event, psu_mode_state, psu_lock
+            psu_port, startup_eb_mode, stop_event, egse_config.PSU_LOGGING_FREQ, hk_pause_event, psu_mode_state, psu_lock
         ),
         daemon=True,
     )
@@ -216,11 +222,11 @@ def main(gui_runner: Callable[[bool], None] | None = None) -> None:
     hk_thread = None
     if args.script:
         info_log.info("Running Script")
-        const.hk_queue = None
-        # const.hk_explorer_queue = None  # Separate queue for HK parameter explorer
-        const.eb_post_queue = None
-        const.psu_queue = None
-        const.sci_queue = None
+        egse_config.hk_queue = None
+        egse_config.hk_explorer_queue = None
+        egse_config.eb_post_queue = None
+        egse_config.psu_queue = None
+        egse_config.sci_queue = None
 
         psu.switch_all_psu_channels(psu_port, 1)
         psu_thread.start()
@@ -250,7 +256,7 @@ def main(gui_runner: Callable[[bool], None] | None = None) -> None:
 
     else:
         info_log.info("Running GUI")
-        config.set_expected_model_id(replay.model_name if replay is not None else None)
+        egse_config.set_expected_model_id(replay.model_name if replay is not None else None)
         if args.reload:
             info_log.warning(
                 "Hot reload is enabled; browser reconnects may trigger normal client disconnects. Disable --reload for stable operation."

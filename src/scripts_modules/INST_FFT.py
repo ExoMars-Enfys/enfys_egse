@@ -4,16 +4,12 @@ import logging
 import time
 from typing import Any, Callable
 
-from core_modules import config
+from core_modules import eb_config
 from utility_modules import eb_interface, ebtcs
 from utility_modules import eb_packet_utility as ebpu
 from widget_modules import ui_runtime_controller
 
 info_log = logging.getLogger("info_log")
-
-# Same +40 C limit (12-bit TRP ADU) as the OB FFT manual heater checks.
-HEATER_ENABLE_MAX_TRP_ADU = 2196
-
 
 # region Helper Functions
 def _prompt_check_failure(label: str, message: str) -> None:
@@ -32,6 +28,16 @@ def _run_check(label: str, check: Any, *args: Any, **kwargs: Any) -> Any:
     except Exception as exc:
         _prompt_check_failure(label, str(exc))
         return None
+
+
+def _park_and_verify(interface: Any, label: str) -> None:
+    park_hk_sequence = ebpu.get_hk_sequence()
+    ebtcs.ob_park(interface, 0x00)
+    _run_check(
+        f"{label} - park",
+        ui_runtime_controller.perform_park_check_sync,
+        after_hk_sequence=park_hk_sequence,
+    )
 
 
 def _run_state_check(
@@ -68,9 +74,9 @@ def _pause_current_check(
 
 def _get_tec_current_config() -> tuple[int, float, float]:
     """Return and validate the configured FFT TEC current settings."""
-    setpoint_adu = int(config.TEC_CURRENT_SETPOINT_ADU)
-    expected_current_a = float(config.TEC_EXPECTED_CURRENT_A)
-    tolerance_a = float(config.TEC_CURRENT_TOLERANCE_A)
+    setpoint_adu = int(eb_config.TEC_CURRENT_SETPOINT_ADU)
+    expected_current_a = float(eb_config.TEC_EXPECTED_CURRENT_A)
+    tolerance_a = float(eb_config.TEC_CURRENT_TOLERANCE_A)
 
     if setpoint_adu < 0:
         raise ValueError(f"TEC_CURRENT_SETPOINT_ADU must be >= 0, got {setpoint_adu}")
@@ -125,16 +131,21 @@ def _read_ob_trps(interface: Any) -> dict[str, int] | None:
 
 def _mech_heater_allowed(trps: dict[str, int] | None) -> bool:
     return trps is not None and (
-        trps["MECH"] <= HEATER_ENABLE_MAX_TRP_ADU or trps["MOTOR"] <= HEATER_ENABLE_MAX_TRP_ADU
+        trps["MECH"] <= eb_config.HEATER_ENABLE_MAX_TRP_ADU
+        or trps["MOTOR"] <= eb_config.HEATER_ENABLE_MAX_TRP_ADU
     )
 
 
 def _det_heater_allowed(trps: dict[str, int] | None) -> bool:
-    return trps is not None and trps["DET"] <= HEATER_ENABLE_MAX_TRP_ADU
+    return trps is not None and trps["DET"] <= eb_config.HEATER_ENABLE_MAX_TRP_ADU
 
 
 def _skip_heater_check(label: str, trps: dict[str, int] | None) -> None:
-    reason = "OB TRPs unavailable" if trps is None else f"OB above +40 C (TRPs {trps})"
+    reason = (
+        "OB TRPs unavailable"
+        if trps is None
+        else f"OB exceeds heater cutoff ({eb_config.HEATER_ENABLE_MAX_TRP_ADU} TRP ADU; TRPs {trps})"
+    )
     msg = f"Skipping {label}: {reason}"
     info_log.warning(msg)
     ui_runtime_controller.notify(msg, color="warning")
@@ -292,7 +303,7 @@ def run_fft(verification: bool = True) -> None:
     ebtcs.set_motor_configs(interface, 0, 0x40, 0x00, 0x08, 0x00, 0x3C, 0x00, 0x00, 0x0000, 0x00)
     # ebtcs.generic_tc(interface,0x0, 0x2, 0x00, 0x00, 0x00, 0xC8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
 
-    ebtcs.ob_homing(interface, 0x01)
+    ebtcs.ob_homing(interface, 0x02)
     _run_check("Initial homing", ui_runtime_controller.perform_homing_check_sync)
     ui_runtime_controller.request_force_pause("Click to continue once ready.")
     # endregion
@@ -389,7 +400,7 @@ def run_fft(verification: bool = True) -> None:
 
     # region Full Dark SCI Scan @-35oC
     # ?Set TEC setpoint to -35oC, enable detectors, and start acquisition
-    ebtcs.set_tec_setpoint(interface, 0x0, config.TEC_SETPOINT)
+    ebtcs.set_tec_setpoint(interface, 0x0, eb_config.TEC_SETPOINT)
     ebtcs.en_det_board(interface, 0x1)
     time.sleep(1)
     if verification:
@@ -398,7 +409,7 @@ def run_fft(verification: bool = True) -> None:
         if latest_hk is not None:
             if (
                 hasattr(latest_hk, "TEC_SETPOINT")
-                and getattr(latest_hk, "TEC_SETPOINT", None) != config.TEC_SETPOINT
+                and getattr(latest_hk, "TEC_SETPOINT", None) != eb_config.TEC_SETPOINT
             ):
                 errors.append(f"TEC setpoint is not -35C (HK TEC_SETPOINT={getattr(latest_hk, 'TEC_SETPOINT', None)})")
         if errors:
@@ -416,12 +427,20 @@ def run_fft(verification: bool = True) -> None:
     ui_runtime_controller.request_force_pause(
                 "1st Dark Scan. Click to continue once ready."
             )
+    if not ui_runtime_controller.request_confirmation(
+        "",
+        title="Ensure Current Hall Effect Clamp is clamped around the two TEC+ signals. Press continue to Confirm Scope is ready for stability monitoring.",
+        confirm_label="Continue",
+        cancel_label="Abort",
+    ):
+        raise ui_runtime_controller.ScriptAbortRequested
     while True:
         ebtcs.acquisition(interface, 0x0)
         time.sleep(3)
         if verification:
             _run_state_check("State 6 acquisition", ui_runtime_controller.perform_acq_check_sync, check_state6=check_state6)
         check_state6 = False
+        _park_and_verify(interface, "Full Dark SCI Scan")
         if not ui_runtime_controller.request_repeat_acquisition("Full Dark SCI Scan @-35C"):
             break
     # endregion
@@ -449,6 +468,7 @@ def run_fft(verification: bool = True) -> None:
                 ui_runtime_controller.perform_acq_check_sync,
                 check_state6=False,
             )
+        _park_and_verify(interface, "Full Light Scan")
         if not ui_runtime_controller.request_repeat_acquisition("Full Light Scan @-35C (hat off)"):
             break
     # endregion
@@ -484,7 +504,7 @@ def run_fft(verification: bool = True) -> None:
     ebtcs.set_motor_configs(interface, 0, 0x40, 0x00, 0x08, 0x00, 0x3C, 0x00, 0x00, 0x0000, 0x00)
     # ebtcs.generic_tc(interface,0x0, 0x2, 0x00, 0x00, 0x00, 0xC8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
 
-    ebtcs.ob_homing(interface, 0x01)
+    ebtcs.ob_homing(interface, 0x02)
     ebtcs.hk_request(interface, 0)
     time.sleep(3.5)
     if verification:
@@ -508,7 +528,7 @@ def run_fft(verification: bool = True) -> None:
 
     ebtcs.set_tec_current(interface, 0x00, 0x000)
 
-    ebtcs.set_tec_setpoint(interface, 0x0, config.TEC_SETPOINT)
+    ebtcs.set_tec_setpoint(interface, 0x0, eb_config.TEC_SETPOINT)
     ebtcs.hk_request(interface, 0)
     time.sleep(3.5)
     if verification:
@@ -517,7 +537,7 @@ def run_fft(verification: bool = True) -> None:
         if latest_hk is not None:
             if (
                 hasattr(latest_hk, "TEC_SETPOINT")
-                and getattr(latest_hk, "TEC_SETPOINT", None) != config.TEC_SETPOINT
+                and getattr(latest_hk, "TEC_SETPOINT", None) != eb_config.TEC_SETPOINT
             ):
                 errors.append(f"TEC setpoint is not -35C (HK TEC_SETPOINT={getattr(latest_hk, 'TEC_SETPOINT', None)})")
         if errors:
@@ -567,14 +587,12 @@ def run_fft(verification: bool = True) -> None:
                 acq_sample_time_ms=0x0064,
                 check_state6=False,
             )
+        _park_and_verify(interface, "Fixed point Dark SCI Scan")
         if not ui_runtime_controller.request_repeat_acquisition("Fixed point Dark SCI Scan @-35C with heaters"):
             break
     # endregion
 
-    # region Park and Power down
-    ebtcs.ob_park(interface, 0x00)
-    _run_check("Final homing", ui_runtime_controller.perform_homing_check_sync)
-
+    # region Power down
     ui_runtime_controller.request_force_pause("Click to continue once ready.")
     ebtcs.safe(interface, 0)
     ebtcs.ret(interface, 0, 0, 0, 0, 0, 0)

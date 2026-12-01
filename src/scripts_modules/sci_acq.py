@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from core_modules import measurement_config as limits
+from core_modules import ob_config as limits
 from utility_modules import background_checks as bg
 from utility_modules import tc
 from utility_modules.send_cmd import cmd_repeat as repeat

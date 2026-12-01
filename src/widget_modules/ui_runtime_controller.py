@@ -31,8 +31,8 @@ from utility_modules.eb_packet_utility import (
 )
 
 # core
-from core_modules import tmstruct, constants as const, config
-from core_modules.constants import HEATER_INCLUSIVE_STATES, MODEL_CONSUMPTION
+from core_modules import eb_config, egse_config, ob_config, tmstruct
+from core_modules.eb_config import HEATER_INCLUSIVE_STATES, MODEL_CONSUMPTION
 
 from widget_modules import monitoring_limits
 
@@ -74,10 +74,10 @@ def _expected_consumption_ma(
     psu_voltage_v: float | None,
 ) -> float:
     """Select workbook current expectations matching the measured PSU voltage."""
-    voltage_tables = const.PSU_MODEL_CONSUMPTION_BY_VOLTAGE_MA
+    voltage_tables = eb_config.PSU_MODEL_CONSUMPTION_BY_VOLTAGE_MA
     if psu_voltage_v is not None:
         voltage = min(voltage_tables, key=lambda setting: abs(setting - psu_voltage_v))
-        if abs(voltage - psu_voltage_v) <= const.PSU_CONSUMPTION_VOLTAGE_TOLERANCE_V:
+        if abs(voltage - psu_voltage_v) <= eb_config.PSU_CONSUMPTION_VOLTAGE_TOLERANCE_V:
             model_key = "FM" if model in {"FM", "PFM"} else model
             voltage_values = voltage_tables[voltage].get(model_key)
             if voltage_values is not None and all(state in voltage_values for state in state_names):
@@ -138,14 +138,14 @@ def limit_tuple(value: Any) -> tuple[float | None, float | None]:
 
 def set_eb_only_test_mode(state: dict[str, Any], enabled: bool) -> None:
     """Apply session-wide no-OB masks without changing MMS enablement or latches."""
-    if enabled == const.MMS_EB_ONLY_TEST_MODE:
+    if enabled == egse_config.MMS_EB_ONLY_TEST_MODE:
         return
     if enabled and state.get("mode") != "EB":
         raise RuntimeError("Select EB mode before enabling EB-only / no-OB test mode.")
     mms_cfg = state.get("mms") or {}
     if is_script_running() or mms_cfg.get("pending") or mms_cfg.get("in_progress"):
         raise RuntimeError("Wait for the running script or MMS shutdown to finish before changing test mode.")
-    const.MMS_EB_ONLY_TEST_MODE = enabled
+    egse_config.MMS_EB_ONLY_TEST_MODE = enabled
     info_log.warning(
         "EB-only / no-OB test mode %s: OB limits, OB_UNRESPONSIVE and RS485 errors %s; "
         "MMS enablement and EB protection unchanged.",
@@ -174,7 +174,7 @@ def mms_reasons(hk: Any, limits: dict[str, Any]) -> tuple[list[str], bool, bool]
 
     for label, field_name, limit_key, tec_field in _MMS_FIELDS:
         if label.startswith("OB ") and (
-            skip_ob_checks or const.MMS_MASK_OB_LIMIT_CHECKS or const.MMS_EB_ONLY_TEST_MODE
+            skip_ob_checks or egse_config.MMS_MASK_OB_LIMIT_CHECKS or egse_config.MMS_EB_ONLY_TEST_MODE
         ):
             continue  # Skip OB parameter checks if OB is off, in SAFE, or explicitly masked
         violated = append_violation(reasons, label, decoded(hk, field_name), limit_tuple(limits.get(limit_key)))
@@ -187,11 +187,11 @@ def mms_reasons(hk: Any, limits: dict[str, Any]) -> tuple[list[str], bool, bool]
     if bool(getattr(hk, "ERROR_FLAGS", 0)):
         ns = getattr(hk, "ERROR_FLAGS_BITS", None)
         eb_flags = sorted(k for k, v in vars(ns).items() if v == 1 and k != "RESERVED") if ns is not None else []
-        if const.MMS_MASK_OB_GENERAL_ERROR:
+        if egse_config.MMS_MASK_OB_GENERAL_ERROR:
             eb_flags = [f for f in eb_flags if f != "OB_GENERAL_ERROR"]
-        if const.MMS_MASK_OB_UNRESPONSIVE or const.MMS_EB_ONLY_TEST_MODE:
+        if egse_config.MMS_MASK_OB_UNRESPONSIVE or egse_config.MMS_EB_ONLY_TEST_MODE:
             eb_flags = [f for f in eb_flags if f != "OB_UNRESPONSIVE"]
-        if const.MMS_MASK_RS485_ERRORS or const.MMS_EB_ONLY_TEST_MODE:
+        if egse_config.MMS_MASK_RS485_ERRORS or egse_config.MMS_EB_ONLY_TEST_MODE:
             eb_flags = [f for f in eb_flags if f not in {"RS485_RECEIVE_ERROR", "RS485_TRANSMIT_ERROR"}]
         if eb_flags:
             reasons.append(f"HK Error Flags asserted: {', '.join(eb_flags)}")
@@ -798,9 +798,9 @@ def begin_ob_sci_capture(label: str = "OB Science Scan") -> int:
     # DAC-offset calculations use the same OB SCI packet shape. They happen
     # before measurement_scan(), so clear any of their unconsumed packets at
     # this explicit acquisition boundary.
-    while not const.sci_queue.empty():
+    while not egse_config.sci_queue.empty():
         try:
-            const.sci_queue.get_nowait()
+            egse_config.sci_queue.get_nowait()
         except (Empty, AttributeError):
             break
 
@@ -854,7 +854,7 @@ def _complete_ob_sci_capture_if_drained() -> tuple[int, str] | None:
     with _OB_SCI_CAPTURE_LOCK:
         if not (_OB_SCI_CAPTURE_ACTIVE and _OB_SCI_CAPTURE_CLOSING):
             return None
-        if not const.sci_queue.empty():
+        if not egse_config.sci_queue.empty():
             return None
         if time.monotonic() - _OB_SCI_CAPTURE_CLOSE_REQUESTED_AT < _OB_SCI_CAPTURE_QUIET_PERIOD_S:
             return None
@@ -988,7 +988,7 @@ def replay_ob_sci_log(
                     MWIR_OFFSET=mwir_offset,
                     TIME=datetime.now(),
                 )
-                const.sci_queue.put(point)
+                egse_config.sci_queue.put(point)
                 total_points += 1
                 if point_delay_s > 0:
                     time.sleep(float(point_delay_s))
@@ -1418,7 +1418,7 @@ def consumption_check(state_names, psu_sample: dict, errors: list[str], latest_h
     measured_current_ma = float(psu_sample.get("PSU_EB_I") or 0.0) * 1000.0
     psu_voltage_v = _psu_channel_4_voltage(psu_sample)
     base = _expected_consumption_ma(model, state_names, model_dict, psu_voltage_v)
-    tolerance_ma = const.PSU_CONSUMPTION_TOLERANCE_MA
+    tolerance_ma = eb_config.PSU_CONSUMPTION_TOLERANCE_MA
     min_i = base - tolerance_ma
     max_i = base + tolerance_ma
     if not (min_i <= measured_current_ma <= max_i):
@@ -1531,7 +1531,7 @@ def resolve_consumption_bounds(
         return None
 
     base_current_ma = _expected_consumption_ma(model, resolved_states, model_dict, psu_voltage_v)
-    tolerance_ma = const.PSU_CONSUMPTION_TOLERANCE_MA
+    tolerance_ma = eb_config.PSU_CONSUMPTION_TOLERANCE_MA
     min_i = base_current_ma - tolerance_ma
     max_i = base_current_ma + tolerance_ma
     return resolved_states, min_i, max_i
@@ -1704,7 +1704,7 @@ def card_channel_preferences(card: Any, mode: str) -> tuple[list[str], bool]:
     return ["CH3"], True
 
 
-def create_poll_psu(*, state: dict[str, Any], const: Any, psu_cards: list[Any]) -> Any:
+def create_poll_psu(*, state: dict[str, Any], egse_config: Any, psu_cards: list[Any]) -> Any:
     """Create PSU polling callback bound to the current UI state and cards."""
 
     def poll_psu() -> None:
@@ -1714,9 +1714,9 @@ def create_poll_psu(*, state: dict[str, Any], const: Any, psu_cards: list[Any]) 
         # Bound per-tick queue work to keep the UI event loop responsive.
         max_live_samples_per_tick = 25
         processed = 0
-        while not const.psu_queue.empty() and processed < max_live_samples_per_tick:
+        while not egse_config.psu_queue.empty() and processed < max_live_samples_per_tick:
             saw_live_psu = True
-            latest_live_sample = const.psu_queue.get()
+            latest_live_sample = egse_config.psu_queue.get()
             ingest_live_psu_sample(state, psu_cards, latest_live_sample)
             processed += 1
 
@@ -2114,7 +2114,7 @@ def perform_acq_check_sync(
                 readings["SCIENCE_PACKETS_SENT"] = sci_count_end
                 readings["State 6 power check"] = "Performed" if check_state6 and _acq_150s_checked else "Not performed"
             _warn_if_sci_packets_missing(sent_start, sci_count_end, received_start)
-            # Do not consume from const.sci_queue here: the telemetry poll loop
+            # Do not consume from egse_config.sci_queue here: the telemetry poll loop
             # owns draining it into the packet viewer/state, and stealing a
             # packet for logging would make it disappear from the GUI.
             progress.finish()
@@ -2283,7 +2283,7 @@ def perform_hk_check(hk: Any = None, post: Any = None, hk_type: str = "hk") -> d
             and getattr(post, "POST_ERROR_FLAGS", None) == 0
             and getattr(post, "NUM_BAD_FLASH_BLOCKS", None) == 0
             and getattr(post, "NUM_BAD_SRAM_BLOCKS", None) == 0
-            and all(getattr(post, field, None) == expected for field, expected in config.POST_EXPECTED_CRC.items())
+            and all(getattr(post, field, None) == expected for field, expected in eb_config.POST_EXPECTED_CRC.items())
         )
         if not all_post_passed:
             result["passed"] = False
@@ -2298,7 +2298,7 @@ def perform_hk_check(hk: Any = None, post: Any = None, hk_type: str = "hk") -> d
                 actual = getattr(post, field, None)
                 if actual != 0:
                     result["details"].append(f"{field} mismatch. Got: {actual}, Expected: 0")
-            for field, expected in config.POST_EXPECTED_CRC.items():
+            for field, expected in eb_config.POST_EXPECTED_CRC.items():
                 actual = getattr(post, field, None)
                 if actual != expected:
                     actual_text = f"0x{actual:04X}" if isinstance(actual, int) else str(actual)
@@ -2307,12 +2307,12 @@ def perform_hk_check(hk: Any = None, post: Any = None, hk_type: str = "hk") -> d
             # Keep converted engineering values separate from actual POST failures.
             # They are diagnostic context only and must not inflate the error count.
             post_engineering_values = (
-                ("TM_12V", tm_12v, const.WLIM_EB_12V, "V"),
-                ("TM_NEG12V", tm_neg12v, const.WLIM_EB_NEG12V, "V"),
-                ("TM_5V", tm_5v, const.WLIM_EB_5V, "V"),
-                ("TM_3V3", tm_3v3, const.WLIM_EB_3V3, "V"),
-                ("EB_PROCESSOR_TEMP", eb_processor_temp, const.WLIM_EB_MCU_INTERNAL_TEMP, "C"),
-                ("TEC_DETECTOR_TEMP", tec_detector_temp, const.WLIM_TPR, "C"),
+                ("TM_12V", tm_12v, eb_config.WLIM_EB_12V, "V"),
+                ("TM_NEG12V", tm_neg12v, eb_config.WLIM_EB_NEG12V, "V"),
+                ("TM_5V", tm_5v, eb_config.WLIM_EB_5V, "V"),
+                ("TM_3V3", tm_3v3, eb_config.WLIM_EB_3V3, "V"),
+                ("EB_PROCESSOR_TEMP", eb_processor_temp, eb_config.WLIM_EB_MCU_INTERNAL_TEMP, "C"),
+                ("TEC_DETECTOR_TEMP", tec_detector_temp, ob_config.WLIM_TPR, "C"),
             )
             diagnostics = []
             for field, actual, expected_range, unit in post_engineering_values:
@@ -2790,8 +2790,8 @@ def verify_power_state(
 
         # --- TEC clamped at configured current +/- tolerance (State4 / State5 / State7) ---
         if state in _TEC_STATES:
-            tec_target_a = float(config.TEC_EXPECTED_CURRENT_A)
-            tec_tolerance_a = float(config.TEC_CURRENT_TOLERANCE_A)
+            tec_target_a = float(eb_config.TEC_EXPECTED_CURRENT_A)
+            tec_tolerance_a = float(eb_config.TEC_CURRENT_TOLERANCE_A)
             tec_current = getattr(latest_hk, "EB_TEC_DRIVE_CURRENT", 0) * 0.0000162
             if abs(tec_current - tec_target_a) > tec_tolerance_a:
                 # TEC may still be ramping — poll for up to 30 s before failing.
@@ -3583,7 +3583,7 @@ def update_packet_viewer(
     viewer = packet_viewer_controllers.get(packet_type)
     if viewer is None:
         return
-    # Route each HK packet popped from const.hk_queue directly to the active HK viewer profile.
+    # Route each HK packet popped from egse_config.hk_queue directly to the active HK viewer profile.
     viewer.update_from_packet(packet_type, hk)
 
     # Add to packet list if available
@@ -3764,7 +3764,7 @@ def update_plot_cards(
 
 def start_rs422_replay(
     state: dict[str, Any],
-    const: Any,
+    egse_config: Any,
     records: list[eb_packet_utility.RS422ReplayRecord],
     *,
     speed: float,
@@ -3776,7 +3776,7 @@ def start_rs422_replay(
     if not math.isfinite(speed) or speed <= 0:
         raise ValueError("Replay speed must be a positive number")
 
-    for packet_queue in (const.hk_queue, const.eb_post_queue, const.sci_queue):
+    for packet_queue in (egse_config.hk_queue, egse_config.eb_post_queue, egse_config.sci_queue):
         if packet_queue is None:
             continue
         while not packet_queue.empty():
@@ -3806,13 +3806,13 @@ def start_rs422_replay(
     state["sci_packets"] = []
 
 
-def stop_rs422_replay(state: dict[str, Any], const: Any) -> None:
+def stop_rs422_replay(state: dict[str, Any], egse_config: Any) -> None:
     """Stop playback, discard its queued packets, and restore live log polling."""
     replay = state.setdefault("rs422_replay", {})
     replay["enabled"] = False
     replay["status"] = "Stopped"
     state.setdefault("log_search", {})["enabled"] = bool(replay.get("resume_log_search", False))
-    for packet_queue in (const.hk_queue, const.eb_post_queue, const.sci_queue):
+    for packet_queue in (egse_config.hk_queue, egse_config.eb_post_queue, egse_config.sci_queue):
         if packet_queue is None:
             continue
         while not packet_queue.empty():
@@ -3841,7 +3841,7 @@ def _eb_sci_packet_identity(packet: Any) -> tuple[Any, ...]:
     return packet_number, criticality, point_count, first_abs_step, last_abs_step
 
 
-def advance_rs422_replay(state: dict[str, Any], const: Any, *, now: float | None = None) -> None:
+def advance_rs422_replay(state: dict[str, Any], egse_config: Any, *, now: float | None = None) -> None:
     """Queue packets whose recorded timestamps have elapsed at the selected speed."""
     replay = state.get("rs422_replay", {})
     if not replay.get("enabled"):
@@ -3852,11 +3852,11 @@ def advance_rs422_replay(state: dict[str, Any], const: Any, *, now: float | None
     while replay["index"] < len(records) and records[replay["index"]].timestamp <= playback_time:
         record = records[replay["index"]]
         if record.kind == "hk":
-            const.hk_queue.put(record.packet)
+            egse_config.hk_queue.put(record.packet)
         elif record.kind == "post":
-            const.eb_post_queue.put(record.packet)
+            egse_config.eb_post_queue.put(record.packet)
         elif record.kind == "sci":
-            const.sci_queue.put(record.packet)
+            egse_config.sci_queue.put(record.packet)
         replay["index"] += 1
     replay["status"] = (
         f"Playing {replay['index']}/{len(records)} at {replay['speed']:g}x"
@@ -3868,7 +3868,7 @@ def advance_rs422_replay(state: dict[str, Any], const: Any, *, now: float | None
         status_label.set_text(replay["status"])
     queues_empty = all(
         packet_queue.empty()
-        for packet_queue in (const.hk_queue, const.eb_post_queue, const.sci_queue)
+        for packet_queue in (egse_config.hk_queue, egse_config.eb_post_queue, egse_config.sci_queue)
         if packet_queue is not None
     )
     if replay["index"] == len(records) and queues_empty:
@@ -3886,7 +3886,7 @@ def create_poll_tm(
     *,
     app: Any,
     state: dict[str, Any],
-    const: Any,
+    egse_config: Any,
     logger: Any,
     eb_metrics_card: Any,
     ob_metrics_card: Any,
@@ -3904,7 +3904,7 @@ def create_poll_tm(
         mode = state.get("mode", "EB")
         replay_active = bool(state.get("rs422_replay", {}).get("enabled"))
         if replay_active and mode != "EB":
-            stop_rs422_replay(state, const)
+            stop_rs422_replay(state, egse_config)
             replay_button = state.get("rs422_replay_button")
             if replay_button is not None:
                 replay_button.set_text("Replay RS422 log")
@@ -3915,7 +3915,7 @@ def create_poll_tm(
             replay_active = False
         if mode == "EB":
             if replay_active:
-                advance_rs422_replay(state, const)
+                advance_rs422_replay(state, egse_config)
             else:
                 rs422_log_path = getattr(app.state.eb_interface, "rs422_log_path", None)
                 log_selected = bool(rs422_log_path)
@@ -3952,16 +3952,16 @@ def create_poll_tm(
         processed_hk_count = 0
         max_hk_packets_per_tick = 5
         if not replay_active:
-            while not const.hk_queue.empty():
+            while not egse_config.hk_queue.empty():
                 try:
-                    if const.hk_queue.qsize() <= 1:
+                    if egse_config.hk_queue.qsize() <= 1:
                         break
-                    const.hk_queue.get_nowait()
+                    egse_config.hk_queue.get_nowait()
                 except (Empty, AttributeError):
                     break
-        while not const.hk_queue.empty() and processed_hk_count < max_hk_packets_per_tick:
+        while not egse_config.hk_queue.empty() and processed_hk_count < max_hk_packets_per_tick:
             processed_hk = True
-            hk = const.hk_queue.get()
+            hk = egse_config.hk_queue.get()
             processed_hk_count += 1
             now = datetime.now()
             if mode == "OB":
@@ -4037,8 +4037,8 @@ def create_poll_tm(
             replay["latest_hk_time"] = datetime.now()
 
         # Process one POST packet per cycle, matching ebgui behaviour and dedupe by identity
-        if not const.eb_post_queue.empty():
-            post = const.eb_post_queue.get()
+        if not egse_config.eb_post_queue.empty():
+            post = egse_config.eb_post_queue.get()
             required_post_fields = (
                 "POST_WARNING_FLAGS",
                 "POST_ERROR_FLAGS",
@@ -4086,16 +4086,16 @@ def create_poll_tm(
 
         # Process SCI packets from TM queues.
         # EB SCI and OB SCI have different packet shapes, so we handle them separately.
-        if not const.sci_queue.empty():
+        if not egse_config.sci_queue.empty():
             # EB packets are complete multi-point products, so retain its legacy
             # latest-packet behaviour. Each OB packet is one scan point; draining
             # that queue here would punch holes in the plotted OB scan.
             if mode != "OB" and not replay_active:
-                while not const.sci_queue.empty():
+                while not egse_config.sci_queue.empty():
                     try:
-                        if const.sci_queue.qsize() <= 1:
+                        if egse_config.sci_queue.qsize() <= 1:
                             break
-                        const.sci_queue.get_nowait()
+                        egse_config.sci_queue.get_nowait()
                     except (Empty, AttributeError):
                         break
             if mode == "OB":
@@ -4108,8 +4108,8 @@ def create_poll_tm(
 
                 processed_sci_count = 0
                 max_sci_packets_per_tick = 1000 if _ob_sci_capture_snapshot() is not None else 5
-                while not const.sci_queue.empty() and processed_sci_count < max_sci_packets_per_tick:
-                    candidate = const.sci_queue.get()
+                while not egse_config.sci_queue.empty() and processed_sci_count < max_sci_packets_per_tick:
+                    candidate = egse_config.sci_queue.get()
                     processed_sci_count += 1
                     if not hasattr(candidate, "__dict__") and not isinstance(candidate, dict):
                         logger.debug("Ignoring non-object packet in SCI queue")
@@ -4243,8 +4243,8 @@ def create_poll_tm(
                 sci_packet_identities = state.setdefault("sci_packet_identities", set())
                 processed_sci_count = 0
                 max_sci_packets_per_tick = 5
-                while not const.sci_queue.empty() and processed_sci_count < max_sci_packets_per_tick:
-                    latest_sci = const.sci_queue.get()
+                while not egse_config.sci_queue.empty() and processed_sci_count < max_sci_packets_per_tick:
+                    latest_sci = egse_config.sci_queue.get()
                     processed_sci_count += 1
                     if not all(hasattr(latest_sci, field_name) for field_name in required_sci_fields):
                         logger.debug("Ignoring non-SCI packet in SCI queue")

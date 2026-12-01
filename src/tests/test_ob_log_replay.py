@@ -5,7 +5,7 @@ from datetime import datetime
 import bitstruct
 import pytest
 
-from core_modules import constants as const, tmstruct
+from core_modules import egse_config, tmstruct
 from utility_modules import tc
 from utility_modules.background_checks import check_science
 from utility_modules.crc8_function import crc8Calculate
@@ -82,8 +82,8 @@ def test_real_science_parser_and_temperature_deferral_work_with_replay(recording
     replay = OBLogReplay(path, clock=lambda: 0)
     replay.transact(power)
     replay.transact(offset)
-    monkeypatch.setattr(const, "CMD_LOG_FH", io.StringIO())
-    monkeypatch.setattr(const, "SCI_LOG_FH", io.StringIO())
+    monkeypatch.setattr(egse_config, "CMD_LOG_FH", io.StringIO())
+    monkeypatch.setattr(egse_config, "SCI_LOG_FH", io.StringIO())
     monkeypatch.setattr(tc.time, "sleep", lambda _: None)
     response = tc.sci_request(replay.ob_port, 4, 20)
     assert check_science(response, check_temperatures=False) is response
@@ -142,7 +142,7 @@ def test_publish_psu_uses_normal_gui_queue_and_cache(recording, monkeypatch):
     replay.psu_port.write(b"OPALL 1\n")
     queue = Queue()
     cache = []
-    monkeypatch.setattr(const, "psu_queue", queue)
+    monkeypatch.setattr(egse_config, "psu_queue", queue)
     monkeypatch.setattr(eb_packet_utility, "set_latest_psu", cache.append)
     replay.publish_psu()
     sample = queue.get_nowait()

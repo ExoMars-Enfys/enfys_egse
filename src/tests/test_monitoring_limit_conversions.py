@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import pytest
 
-from core_modules import constants as const
+from core_modules import eb_config, ob_config
 from utility_modules import hk_conversions
 from utility_modules.eb_packet_utility import adu_to_temp, decode_eb_trps
 from widget_modules import metrics_card_widget as mcw
@@ -34,48 +34,48 @@ def _assert_decoded_pair_matches_limits(
 @pytest.mark.parametrize(
     ("field", "adu_bounds", "real_bounds", "tol"),
     [
-        ("EB_MEAS_MAIN_12V", const.WLIM_EB_12V_ADU, const.WLIM_EB_12V, 0.002),
-        ("EB_MEAS_MAIN_12V", const.ALIM_EB_12V_ADU, const.ALIM_EB_12V, 0.002),
-        ("EB_MEAS_MAIN_NEG12V", const.WLIM_EB_NEG12V_ADU, const.WLIM_EB_NEG12V, 0.002),
-        ("EB_MEAS_MAIN_NEG12V", const.ALIM_EB_NEG12V_ADU, const.ALIM_EB_NEG12V, 0.002),
-        ("EB_MEAS_5V", const.WLIM_EB_5V_ADU, const.WLIM_EB_5V, 0.002),
-        ("EB_MEAS_5V", const.ALIM_EB_5V_ADU, const.ALIM_EB_5V, 0.002),
-        ("EB_MEAS_3V3", const.WLIM_EB_3V3_ADU, const.WLIM_EB_3V3, 0.002),
-        ("EB_MEAS_3V3", const.ALIM_EB_3V3_ADU, const.ALIM_EB_3V3, 0.002),
+        ("EB_MEAS_MAIN_12V", eb_config.WLIM_EB_12V_ADU, eb_config.WLIM_EB_12V, 0.002),
+        ("EB_MEAS_MAIN_12V", eb_config.ALIM_EB_12V_ADU, eb_config.ALIM_EB_12V, 0.002),
+        ("EB_MEAS_MAIN_NEG12V", eb_config.WLIM_EB_NEG12V_ADU, eb_config.WLIM_EB_NEG12V, 0.002),
+        ("EB_MEAS_MAIN_NEG12V", eb_config.ALIM_EB_NEG12V_ADU, eb_config.ALIM_EB_NEG12V, 0.002),
+        ("EB_MEAS_5V", eb_config.WLIM_EB_5V_ADU, eb_config.WLIM_EB_5V, 0.002),
+        ("EB_MEAS_5V", eb_config.ALIM_EB_5V_ADU, eb_config.ALIM_EB_5V, 0.002),
+        ("EB_MEAS_3V3", eb_config.WLIM_EB_3V3_ADU, eb_config.WLIM_EB_3V3, 0.002),
+        ("EB_MEAS_3V3", eb_config.ALIM_EB_3V3_ADU, eb_config.ALIM_EB_3V3, 0.002),
         (
             "OB_3V3_VOLTAGE",
-            tuple(v << 4 for v in const.WLIM_3V3_ADU),
-            const.WLIM_3V3,
+            tuple(v << 4 for v in ob_config.WLIM_3V3_ADU),
+            ob_config.WLIM_3V3,
             0.002,
         ),
         (
             "OB_3V3_VOLTAGE",
-            tuple(v << 4 for v in const.ALIM_3V3_ADU),
-            const.ALIM_3V3,
+            tuple(v << 4 for v in ob_config.ALIM_3V3_ADU),
+            ob_config.ALIM_3V3,
             0.002,
         ),
         (
             "OB_1V5_VOLTAGE",
-            tuple(v << 4 for v in const.WLIM_1V5_ADU),
-            const.WLIM_1V5,
+            tuple(v << 4 for v in ob_config.WLIM_1V5_ADU),
+            ob_config.WLIM_1V5,
             0.002,
         ),
         (
             "OB_1V5_VOLTAGE",
-            tuple(v << 4 for v in const.ALIM_1V5_ADU),
-            const.ALIM_1V5,
+            tuple(v << 4 for v in ob_config.ALIM_1V5_ADU),
+            ob_config.ALIM_1V5,
             0.002,
         ),
         (
             "EB_MCU_INTERNAL_TEMP",
-            const.WLIM_EB_MCU_INTERNAL_TEMP_ADU,
-            const.WLIM_EB_MCU_INTERNAL_TEMP,
+            eb_config.WLIM_EB_MCU_INTERNAL_TEMP_ADU,
+            eb_config.WLIM_EB_MCU_INTERNAL_TEMP,
             0.02,
         ),
         (
             "EB_MCU_INTERNAL_TEMP",
-            const.ALIM_EB_MCU_INTERNAL_TEMP_ADU,
-            const.ALIM_EB_MCU_INTERNAL_TEMP,
+            eb_config.ALIM_EB_MCU_INTERNAL_TEMP_ADU,
+            eb_config.ALIM_EB_MCU_INTERNAL_TEMP,
             0.02,
         ),
     ],
@@ -93,8 +93,8 @@ def test_linear_conversion_based_adu_limits_match_real_limits(
 @pytest.mark.parametrize(
     ("adu_bounds", "real_bounds", "tol"),
     [
-        (const.WLIM_TPR_ADU, const.WLIM_TPR, 0.2),
-        (const.ALIM_TPR_ADU, const.ALIM_TPR, 0.2),
+        (ob_config.WLIM_TPR_ADU, ob_config.WLIM_TPR, 0.2),
+        (ob_config.ALIM_TPR_ADU, ob_config.ALIM_TPR, 0.2),
     ],
 )
 def test_ob_thermistor_adu_limits_match_real_limits(
@@ -108,10 +108,10 @@ def test_ob_thermistor_adu_limits_match_real_limits(
 @pytest.mark.parametrize(
     ("adu_bounds", "real_bounds", "tol"),
     [
-        (const.WLIM_EB_INTERNAL_TRP_TEMP_ADU, const.WLIM_EB_INTERNAL_TRP_TEMP, 0.2),
-        (const.ALIM_EB_INTERNAL_TRP_TEMP_ADU, const.ALIM_EB_INTERNAL_TRP_TEMP, 0.2),
-        (const.WLIM_EB_PSU_BOARD_TEMP_ADU, const.WLIM_EB_PSU_BOARD_TEMP, 0.2),
-        (const.ALIM_EB_PSU_BOARD_TEMP_ADU, const.ALIM_EB_PSU_BOARD_TEMP, 0.2),
+        (eb_config.WLIM_EB_INTERNAL_TRP_TEMP_ADU, eb_config.WLIM_EB_INTERNAL_TRP_TEMP, 0.2),
+        (eb_config.ALIM_EB_INTERNAL_TRP_TEMP_ADU, eb_config.ALIM_EB_INTERNAL_TRP_TEMP, 0.2),
+        (eb_config.WLIM_EB_PSU_BOARD_TEMP_ADU, eb_config.WLIM_EB_PSU_BOARD_TEMP, 0.2),
+        (eb_config.ALIM_EB_PSU_BOARD_TEMP_ADU, eb_config.ALIM_EB_PSU_BOARD_TEMP, 0.2),
     ],
 )
 def test_eb_thermistor_adu_limits_match_real_limits(
@@ -127,57 +127,57 @@ def test_metrics_specs_are_wired_to_reference_limit_constants() -> None:
     ob_specs = {spec.key: spec for spec in mcw._ob_hk_specs()}
 
     # EB converted values
-    assert eb_specs["eb_12v"].bounds == const.WLIM_EB_12V
-    assert eb_specs["eb_12v"].alarm_bounds == const.ALIM_EB_12V
-    assert eb_specs["eb_12v"].bounds_adu == const.WLIM_EB_12V_ADU
-    assert eb_specs["eb_12v"].alarm_bounds_adu == const.ALIM_EB_12V_ADU
+    assert eb_specs["eb_12v"].bounds == eb_config.WLIM_EB_12V
+    assert eb_specs["eb_12v"].alarm_bounds == eb_config.ALIM_EB_12V
+    assert eb_specs["eb_12v"].bounds_adu == eb_config.WLIM_EB_12V_ADU
+    assert eb_specs["eb_12v"].alarm_bounds_adu == eb_config.ALIM_EB_12V_ADU
 
-    assert eb_specs["eb_neg12v"].bounds == const.WLIM_EB_NEG12V
-    assert eb_specs["eb_neg12v"].alarm_bounds == const.ALIM_EB_NEG12V
-    assert eb_specs["eb_neg12v"].bounds_adu == const.WLIM_EB_NEG12V_ADU
-    assert eb_specs["eb_neg12v"].alarm_bounds_adu == const.ALIM_EB_NEG12V_ADU
+    assert eb_specs["eb_neg12v"].bounds == eb_config.WLIM_EB_NEG12V
+    assert eb_specs["eb_neg12v"].alarm_bounds == eb_config.ALIM_EB_NEG12V
+    assert eb_specs["eb_neg12v"].bounds_adu == eb_config.WLIM_EB_NEG12V_ADU
+    assert eb_specs["eb_neg12v"].alarm_bounds_adu == eb_config.ALIM_EB_NEG12V_ADU
 
-    assert eb_specs["eb_5v"].bounds == const.WLIM_EB_5V
-    assert eb_specs["eb_5v"].alarm_bounds == const.ALIM_EB_5V
-    assert eb_specs["eb_5v"].bounds_adu == const.WLIM_EB_5V_ADU
-    assert eb_specs["eb_5v"].alarm_bounds_adu == const.ALIM_EB_5V_ADU
+    assert eb_specs["eb_5v"].bounds == eb_config.WLIM_EB_5V
+    assert eb_specs["eb_5v"].alarm_bounds == eb_config.ALIM_EB_5V
+    assert eb_specs["eb_5v"].bounds_adu == eb_config.WLIM_EB_5V_ADU
+    assert eb_specs["eb_5v"].alarm_bounds_adu == eb_config.ALIM_EB_5V_ADU
 
-    assert eb_specs["eb_3v3"].bounds == const.WLIM_EB_3V3
-    assert eb_specs["eb_3v3"].alarm_bounds == const.ALIM_EB_3V3
-    assert eb_specs["eb_3v3"].bounds_adu == const.WLIM_EB_3V3_ADU
-    assert eb_specs["eb_3v3"].alarm_bounds_adu == const.ALIM_EB_3V3_ADU
+    assert eb_specs["eb_3v3"].bounds == eb_config.WLIM_EB_3V3
+    assert eb_specs["eb_3v3"].alarm_bounds == eb_config.ALIM_EB_3V3
+    assert eb_specs["eb_3v3"].bounds_adu == eb_config.WLIM_EB_3V3_ADU
+    assert eb_specs["eb_3v3"].alarm_bounds_adu == eb_config.ALIM_EB_3V3_ADU
 
-    assert eb_specs["eb_mcu_temp"].bounds == const.WLIM_EB_MCU_INTERNAL_TEMP
-    assert eb_specs["eb_mcu_temp"].alarm_bounds == const.ALIM_EB_MCU_INTERNAL_TEMP
-    assert eb_specs["eb_mcu_temp"].bounds_adu == const.WLIM_EB_MCU_INTERNAL_TEMP_ADU
-    assert eb_specs["eb_mcu_temp"].alarm_bounds_adu == const.ALIM_EB_MCU_INTERNAL_TEMP_ADU
+    assert eb_specs["eb_mcu_temp"].bounds == eb_config.WLIM_EB_MCU_INTERNAL_TEMP
+    assert eb_specs["eb_mcu_temp"].alarm_bounds == eb_config.ALIM_EB_MCU_INTERNAL_TEMP
+    assert eb_specs["eb_mcu_temp"].bounds_adu == eb_config.WLIM_EB_MCU_INTERNAL_TEMP_ADU
+    assert eb_specs["eb_mcu_temp"].alarm_bounds_adu == eb_config.ALIM_EB_MCU_INTERNAL_TEMP_ADU
 
-    assert eb_specs["eb_internal_temp"].bounds == const.WLIM_EB_INTERNAL_TRP_TEMP
-    assert eb_specs["eb_internal_temp"].alarm_bounds == const.ALIM_EB_INTERNAL_TRP_TEMP
-    assert eb_specs["eb_internal_temp"].bounds_adu == const.WLIM_EB_INTERNAL_TRP_TEMP_ADU
-    assert eb_specs["eb_internal_temp"].alarm_bounds_adu == const.ALIM_EB_INTERNAL_TRP_TEMP_ADU
+    assert eb_specs["eb_internal_temp"].bounds == eb_config.WLIM_EB_INTERNAL_TRP_TEMP
+    assert eb_specs["eb_internal_temp"].alarm_bounds == eb_config.ALIM_EB_INTERNAL_TRP_TEMP
+    assert eb_specs["eb_internal_temp"].bounds_adu == eb_config.WLIM_EB_INTERNAL_TRP_TEMP_ADU
+    assert eb_specs["eb_internal_temp"].alarm_bounds_adu == eb_config.ALIM_EB_INTERNAL_TRP_TEMP_ADU
 
-    assert eb_specs["eb_psu_temp"].bounds == const.WLIM_EB_PSU_BOARD_TEMP
-    assert eb_specs["eb_psu_temp"].alarm_bounds == const.ALIM_EB_PSU_BOARD_TEMP
-    assert eb_specs["eb_psu_temp"].bounds_adu == const.WLIM_EB_PSU_BOARD_TEMP_ADU
-    assert eb_specs["eb_psu_temp"].alarm_bounds_adu == const.ALIM_EB_PSU_BOARD_TEMP_ADU
+    assert eb_specs["eb_psu_temp"].bounds == eb_config.WLIM_EB_PSU_BOARD_TEMP
+    assert eb_specs["eb_psu_temp"].alarm_bounds == eb_config.ALIM_EB_PSU_BOARD_TEMP
+    assert eb_specs["eb_psu_temp"].bounds_adu == eb_config.WLIM_EB_PSU_BOARD_TEMP_ADU
+    assert eb_specs["eb_psu_temp"].alarm_bounds_adu == eb_config.ALIM_EB_PSU_BOARD_TEMP_ADU
 
     # OB converted values
-    assert ob_specs["3v3"].bounds == const.WLIM_3V3
-    assert ob_specs["3v3"].alarm_bounds == const.ALIM_3V3
-    assert ob_specs["3v3"].bounds_adu == const.WLIM_3V3_ADU
-    assert ob_specs["3v3"].alarm_bounds_adu == const.ALIM_3V3_ADU
+    assert ob_specs["3v3"].bounds == ob_config.WLIM_3V3
+    assert ob_specs["3v3"].alarm_bounds == ob_config.ALIM_3V3
+    assert ob_specs["3v3"].bounds_adu == ob_config.WLIM_3V3_ADU
+    assert ob_specs["3v3"].alarm_bounds_adu == ob_config.ALIM_3V3_ADU
 
-    assert ob_specs["1v5"].bounds == const.WLIM_1V5
-    assert ob_specs["1v5"].alarm_bounds == const.ALIM_1V5
-    assert ob_specs["1v5"].bounds_adu == const.WLIM_1V5_ADU
-    assert ob_specs["1v5"].alarm_bounds_adu == const.ALIM_1V5_ADU
+    assert ob_specs["1v5"].bounds == ob_config.WLIM_1V5
+    assert ob_specs["1v5"].alarm_bounds == ob_config.ALIM_1V5
+    assert ob_specs["1v5"].bounds_adu == ob_config.WLIM_1V5_ADU
+    assert ob_specs["1v5"].alarm_bounds_adu == ob_config.ALIM_1V5_ADU
 
     for key in ("dig", "det", "mech", "mtr"):
-        assert ob_specs[key].bounds == const.WLIM_TPR
-        assert ob_specs[key].alarm_bounds == const.ALIM_TPR
-        assert ob_specs[key].bounds_adu == const.WLIM_TPR_ADU
-        assert ob_specs[key].alarm_bounds_adu == const.ALIM_TPR_ADU
+        assert ob_specs[key].bounds == ob_config.WLIM_TPR
+        assert ob_specs[key].alarm_bounds == ob_config.ALIM_TPR
+        assert ob_specs[key].bounds_adu == ob_config.WLIM_TPR_ADU
+        assert ob_specs[key].alarm_bounds_adu == ob_config.ALIM_TPR_ADU
 
 
 def test_mechanism_current_metric_decodes_packed_raw_value() -> None:
@@ -237,19 +237,19 @@ def test_unknown_monitoring_limit_key_raises_clear_error() -> None:
 def test_ob_mms_limit_mapping_uses_correct_fpga_rails() -> None:
     limits = ml.mms_alarm_limits()
 
-    assert limits["ob_fpga_core_v"] == const.ALIM_1V5
-    assert limits["ob_fpga_io_v"] == const.ALIM_3V3
-    assert limits["ob_digital_trp"] == const.ALIM_TPR
-    assert limits["ob_detector_trp"] == const.ALIM_TPR
-    assert limits["ob_mechanism_trp"] == const.ALIM_TPR
-    assert limits["ob_motor_trp"] == const.ALIM_TPR
+    assert limits["ob_fpga_core_v"] == ob_config.ALIM_1V5
+    assert limits["ob_fpga_io_v"] == ob_config.ALIM_3V3
+    assert limits["ob_digital_trp"] == ob_config.ALIM_TPR
+    assert limits["ob_detector_trp"] == ob_config.ALIM_TPR
+    assert limits["ob_mechanism_trp"] == ob_config.ALIM_TPR
+    assert limits["ob_motor_trp"] == ob_config.ALIM_TPR
 
 
 @pytest.mark.parametrize(
     ("display_mode", "alarm_pairs"),
     [
-        ("REAL", (const.ALIM_3V3, const.ALIM_1V5)),
-        ("ADU", (const.ALIM_3V3_ADU, const.ALIM_1V5_ADU)),
+        ("REAL", (ob_config.ALIM_3V3, ob_config.ALIM_1V5)),
+        ("ADU", (ob_config.ALIM_3V3_ADU, ob_config.ALIM_1V5_ADU)),
     ],
 )
 def test_recommended_ob_voltage_plot_limits_enclose_alarm_bounds(
@@ -294,10 +294,10 @@ def test_metric_limit_kwargs_returns_all_four_registry_fields() -> None:
     kwargs = ml.metric_limit_kwargs("ob_3v3")
 
     assert kwargs == {
-        "bounds": const.WLIM_3V3,
-        "alarm_bounds": const.ALIM_3V3,
-        "bounds_adu": const.WLIM_3V3_ADU,
-        "alarm_bounds_adu": const.ALIM_3V3_ADU,
+        "bounds": ob_config.WLIM_3V3,
+        "alarm_bounds": ob_config.ALIM_3V3,
+        "bounds_adu": ob_config.WLIM_3V3_ADU,
+        "alarm_bounds_adu": ob_config.ALIM_3V3_ADU,
     }
 
 
@@ -329,9 +329,9 @@ def test_monitoring_limit_display_maps_can_be_empty() -> None:
     assert spec.alarm_by_display() == {}
 
 
-def test_const_pair_reports_missing_constant() -> None:
+def test_config_pair_reports_missing_limit() -> None:
     with pytest.raises(RuntimeError, match="missing required monitoring limit"):
-        ml._const_pair("LIMIT_THAT_DOES_NOT_EXIST")
+        ml._config_pair(eb_config, "LIMIT_THAT_DOES_NOT_EXIST")
 
 
 def test_required_reports_missing_bounds() -> None:
@@ -346,7 +346,7 @@ def test_required_finite_rejects_open_bounds(bounds) -> None:
 
 
 def test_recommended_real_plot_limits_use_default_minimum_padding() -> None:
-    alarm_low, alarm_high = map(float, const.ALIM_3V3)
+    alarm_low, alarm_high = map(float, ob_config.ALIM_3V3)
 
     plot_low, plot_high = ml.recommended_plot_limits(
         ["ob_3v3"],

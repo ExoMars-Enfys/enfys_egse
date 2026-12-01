@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core_modules import constants as const
+from core_modules import egse_config
 from core_modules import tmstruct
 from scripts_modules import MMS_MASK_LIVE_TEST as live
 from widget_modules import monitoring_limits
@@ -66,7 +66,7 @@ def gui(monkeypatch):
         except Empty:
             pass
         record["masks_seen"].append(
-            (const.MMS_MASK_OB_LIMIT_CHECKS, const.MMS_MASK_OB_UNRESPONSIVE, const.MMS_MASK_RS485_ERRORS)
+            (egse_config.MMS_MASK_OB_LIMIT_CHECKS, egse_config.MMS_MASK_OB_UNRESPONSIVE, egse_config.MMS_MASK_RS485_ERRORS)
         )
         mms_cfg = state["mms"]
         reasons, _tec, _ob5v = urc.mms_reasons(hk, mms_cfg["limits"])
@@ -81,9 +81,9 @@ def gui(monkeypatch):
 
     monkeypatch.setattr(urc, "decoded", lambda packet, field: packet._readings.get(field))
     monkeypatch.setattr(urc, "is_aborted", lambda: False)
-    monkeypatch.setattr(const, "hk_queue", queue)
-    monkeypatch.setattr(const, "MMS_MASK_OB_GENERAL_ERROR", False)
-    monkeypatch.setattr(const, "MMS_EB_ONLY_TEST_MODE", True)
+    monkeypatch.setattr(egse_config, "hk_queue", queue)
+    monkeypatch.setattr(egse_config, "MMS_MASK_OB_GENERAL_ERROR", False)
+    monkeypatch.setattr(egse_config, "MMS_EB_ONLY_TEST_MODE", True)
     monkeypatch.setattr(live.time, "sleep", _poll_tick)
     monkeypatch.setattr(live.time, "monotonic", _monotonic)
     monkeypatch.setattr(urc, "request_choice", lambda *_a, **_k: record["choice"])
@@ -108,8 +108,8 @@ def test_each_fault_case_triggers_mms_and_restores(gui, case) -> None:
     assert gui.record["masks_seen"] and all(seen == (True, True, True) for seen in gui.record["masks_seen"])
     assert gui.state["mms"]["limits"] is gui.limits
     assert gui.state["mms"]["enabled"] is True
-    assert const.MMS_EB_ONLY_TEST_MODE is True
-    assert (const.MMS_MASK_OB_LIMIT_CHECKS, const.MMS_MASK_OB_UNRESPONSIVE, const.MMS_MASK_RS485_ERRORS) == (
+    assert egse_config.MMS_EB_ONLY_TEST_MODE is True
+    assert (egse_config.MMS_MASK_OB_LIMIT_CHECKS, egse_config.MMS_MASK_OB_UNRESPONSIVE, egse_config.MMS_MASK_RS485_ERRORS) == (
         False,
         False,
         False,
@@ -124,7 +124,7 @@ def test_control_case_does_not_trip(gui) -> None:
 
 
 def test_test_mode_required_before_running(gui, monkeypatch) -> None:
-    monkeypatch.setattr(const, "MMS_EB_ONLY_TEST_MODE", False)
+    monkeypatch.setattr(egse_config, "MMS_EB_ONLY_TEST_MODE", False)
 
     color, message = _run(gui, next(c for c in CASES if c.kind == "control"))
 
@@ -246,13 +246,13 @@ def test_turning_mode_off_restores_no_ob_triggers(gui, monkeypatch) -> None:
 
 
 def test_enabling_mode_preserves_mms_and_trip_latch(gui, monkeypatch) -> None:
-    monkeypatch.setattr(const, "MMS_EB_ONLY_TEST_MODE", False)
+    monkeypatch.setattr(egse_config, "MMS_EB_ONLY_TEST_MODE", False)
     monkeypatch.setattr(urc, "is_script_running", lambda: False)
     gui.state["mms"]["latched"] = True
 
     urc.set_eb_only_test_mode(gui.state, True)
 
-    assert const.MMS_EB_ONLY_TEST_MODE is True
+    assert egse_config.MMS_EB_ONLY_TEST_MODE is True
     assert gui.state["mms"]["enabled"] is True
     assert gui.state["mms"]["latched"] is True
     assert urc.mms_reasons(gui.state["latest_hk_packet"], gui.limits)[0] == []
@@ -267,17 +267,17 @@ def test_mode_change_blocked_during_script_or_shutdown(gui, monkeypatch, busy) -
     with pytest.raises(RuntimeError, match="finish"):
         urc.set_eb_only_test_mode(gui.state, False)
 
-    assert const.MMS_EB_ONLY_TEST_MODE is True
+    assert egse_config.MMS_EB_ONLY_TEST_MODE is True
 
 
 def test_cannot_enable_test_mode_in_standalone_ob_mode(gui, monkeypatch) -> None:
-    monkeypatch.setattr(const, "MMS_EB_ONLY_TEST_MODE", False)
+    monkeypatch.setattr(egse_config, "MMS_EB_ONLY_TEST_MODE", False)
     gui.state["mode"] = "OB"
 
     with pytest.raises(RuntimeError, match="Select EB mode"):
         urc.set_eb_only_test_mode(gui.state, True)
 
-    assert const.MMS_EB_ONLY_TEST_MODE is False
+    assert egse_config.MMS_EB_ONLY_TEST_MODE is False
 
 
 def test_restores_limits_after_operator_abort_without_disabling_mms(gui, monkeypatch) -> None:
@@ -288,4 +288,4 @@ def test_restores_limits_after_operator_abort_without_disabling_mms(gui, monkeyp
 
     assert gui.state["mms"]["limits"] is gui.limits
     assert gui.state["mms"]["enabled"] is True
-    assert const.MMS_EB_ONLY_TEST_MODE is True
+    assert egse_config.MMS_EB_ONLY_TEST_MODE is True
