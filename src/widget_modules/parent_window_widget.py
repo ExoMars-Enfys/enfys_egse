@@ -639,4 +639,4 @@ def build_ui(
         poll_psu_timer = ui.timer(0.2, poll_psu)
         poll_tm_timer = ui.timer(0.2, poll_tm)
         state["timers"].extend((poll_psu_timer, poll_tm_timer))
-        set_mode(normalized_mode)
+        set_mode(state["mode"])

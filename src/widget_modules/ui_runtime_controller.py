@@ -1179,7 +1179,7 @@ def request_confirmation(
         for client in list(_NiceGuiClient.instances.values()):
             try:
                 with client:
-                    with ui.dialog() as dialog, ui.card().classes("w-[34rem] max-w-full") as card:
+                    with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[34rem] max-w-full") as card:
                         if severity:
                             card.classes("border-2").style(f"border-color: var(--q-{severity})")
                         ui.label(title).classes("font-bold egse-title" + (f" text-{severity}" if severity else ""))
