@@ -18,6 +18,23 @@ def test_inst_heater_checks_use_eb_config_cutoff(monkeypatch):
     assert not fft._det_heater_allowed({"MECH": 100, "MOTOR": 100, "DET": 101})
 
 
+def test_read_ob_trps_includes_digital_board_trp(monkeypatch):
+    hk = SimpleNamespace(
+        OB_HK_ID=1,
+        OB_DIGITAL_TRP=1200 << 4,
+        OB_MECHANISM_TRP=1300 << 4,
+        OB_MOTOR_TRP=1400 << 4,
+        OB_DETECTOR_TRP=1500 << 4,
+    )
+    monkeypatch.setattr(fft.ebpu, "get_hk_sequence", lambda: 5)
+    monkeypatch.setattr(fft.ebpu, "wait_for_fresh_hk", lambda **_kwargs: hk)
+    monkeypatch.setattr(fft.ebtcs, "hk_request", Mock())
+
+    trps = fft._read_ob_trps(object())
+
+    assert trps == {"DIGITAL": 1200, "MECH": 1300, "MOTOR": 1400, "DET": 1500}
+
+
 @pytest.mark.parametrize("failed", [False, True])
 def test_state_check_pauses_with_actual_readings_and_errors(monkeypatch, failed):
     pause = Mock()
@@ -336,7 +353,14 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
 
     monkeypatch.setattr(fft.ebtcs, "set_tec_current", set_tec_current)
     monkeypatch.setattr(fft.eb_interface, "get_egse_interface", lambda: object())
-    monkeypatch.setattr(fft, "_read_ob_trps", lambda _interface: {"MECH": 2000, "MOTOR": 2000, "DET": 2000})
+    startup_trps = {
+        "DIGITAL": eb_config.HEATER_ENABLE_MAX_TRP_ADU + 1,
+        "MECH": 2000,
+        "MOTOR": 2000,
+        "DET": 2000,
+    }
+    read_trps = Mock(return_value=startup_trps)
+    monkeypatch.setattr(fft, "_read_ob_trps", read_trps)
     monkeypatch.setattr(fft, "_fresh_psu_sample", lambda **kwargs: {"PSU_EB_I": 0.123})
     monkeypatch.setattr(fft.ebpu, "get_latest_hk", lambda: hk)
     monkeypatch.setattr(fft.ebpu, "get_hk_sequence", lambda: 10)
@@ -357,6 +381,8 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
 
     monkeypatch.setattr(urc, "request_repeat_acquisition", request_repeat)
     monkeypatch.setattr(urc, "notify_script_done", Mock())
+    skip_warning = Mock()
+    monkeypatch.setattr(urc, "notify", skip_warning)
     monkeypatch.setattr(urc, "consumption_check", lambda *_args: 123.0)
     monkeypatch.setattr(
         urc,
@@ -387,6 +413,14 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
 
     fft.run_fft(verification=verification)
 
+    read_trps.assert_called_once()
+    for command in (fft.ebtcs.en_mech_heater, fft.ebtcs.en_det_heater):
+        assert sum(call.args[1] == 0x1 for call in command.call_args_list) == 3
+    heater_check_config = (0x00, 0x08A3, 0x0881, 0x08A3, 0x0881)
+    assert sum(call.args[1:] == heater_check_config for call in fft.ebtcs.set_heater_configs.call_args_list) == 0
+    assert fft.ebtcs.set_heater_configs.call_count == 3
+    assert sum(call.kwargs.get("color") == "warning" for call in skip_warning.call_args_list) == 6
+
     first_acquisition_index = acquisition_events.index("acquisition")
     assert acquisition_events[first_acquisition_index - 1] == "confirmation"
     assert acquisition_events.index(("pause", "1st Dark Scan. Click to continue once ready.")) < first_acquisition_index
@@ -404,7 +438,6 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
     assert set(reports) == {
         "State 1 - SAFE RET",
         "STANDBY RET",
-        "State 2 - OB heating",
         "State 3 - OB heating and boards on",
         "State 4 - OB heating, boards on and TEC clamped",
         "State 5 - boards on and TEC clamped",
@@ -412,8 +445,6 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
         "State 6 acquisition",
         "State 6 acquisition without heaters",
         "State 6 acquisition with heaters",
-        "Heater config: mech ON, det OFF",
-        "Heater config: mech OFF, det ON",
         "Flight heater configuration",
         "TEC ramp-up",
         "TEC ramp-down",

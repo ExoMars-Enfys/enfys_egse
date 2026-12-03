@@ -85,6 +85,77 @@ def _expected_consumption_ma(
     return sum(model_values[state] for state in state_names)
 
 
+_HEATER_OFF_STATES = frozenset({"State1", "State5", "State6"})
+
+
+def _heater_trp_adu(latest_hk: Any, field: str) -> int | None:
+    raw_trp = getattr(latest_hk, field, None)
+    if raw_trp is None:
+        return None
+    try:
+        return int(raw_trp) >> 4
+    except (TypeError, ValueError):
+        return None
+
+
+def _heater_expected_by_cutoff(heater: str, latest_hk: Any, errors: list[str]) -> bool:
+    cutoff = eb_config.HEATER_ENABLE_MAX_TRP_ADU
+    if heater == "MechHTR":
+        trps = (
+            _heater_trp_adu(latest_hk, "OB_MECHANISM_TRP"),
+            _heater_trp_adu(latest_hk, "OB_MOTOR_TRP"),
+        )
+        if any(trp is not None and trp <= cutoff for trp in trps):
+            return True
+        if any(trp is None for trp in trps):
+            errors.append("Cannot determine expected mechanism-heater load: mechanism or motor TRP is unavailable.")
+            return False
+        return False
+
+    trp = _heater_trp_adu(latest_hk, "OB_DETECTOR_TRP")
+    if trp is None:
+        errors.append("Cannot determine expected detector-heater load: detector TRP is unavailable.")
+        return False
+    return trp <= cutoff
+
+
+def _resolve_heater_load(
+    state_names: list[str],
+    model_values: dict[str, float],
+    latest_hk: Any,
+    errors: list[str],
+) -> tuple[list[str], float]:
+    """Return heater components to add and adjustments to heater-inclusive state totals."""
+    if latest_hk is None:
+        return [], 0.0
+
+    active_heaters = verify_heater_states(latest_hk, errors)
+    inclusive_state_count = sum(state in HEATER_INCLUSIVE_STATES for state in state_names)
+    if inclusive_state_count:
+        adjustment_ma = 0.0
+        for heater, component in (("MechHTR", "MechHTR"), ("DetHTR", "DetHTR")):
+            if not _heater_expected_by_cutoff(heater, latest_hk, errors):
+                contribution = model_values.get(component)
+                if contribution is None:
+                    errors.append(
+                        f"Cannot exclude {heater} from heater-inclusive state(s) {state_names}: "
+                        f"model has no {component} consumption value."
+                    )
+                else:
+                    adjustment_ma -= float(contribution) * inclusive_state_count
+        return [], adjustment_ma
+
+    if any(state in _HEATER_OFF_STATES for state in state_names):
+        return [], 0.0
+
+    expected_heaters = [
+        heater
+        for heater in active_heaters
+        if _heater_expected_by_cutoff(heater, latest_hk, errors)
+    ]
+    return expected_heaters, 0.0
+
+
 _OB_SCI_CAPTURE_LOCK = threading.RLock()
 _OB_SCI_CAPTURE_ID = 0
 _OB_SCI_CAPTURE_ACTIVE = False
@@ -1404,10 +1475,15 @@ def consumption_check(state_names, psu_sample: dict, errors: list[str], latest_h
         state_names = [state_names]
     else:
         state_names = list(state_names)
+    heater_adjustment_ma = 0.0
     if latest_hk is not None:
-        heater_states = verify_heater_states(latest_hk, errors)
-        if not any(s in HEATER_INCLUSIVE_STATES for s in state_names):
-            state_names += heater_states
+        heater_states, heater_adjustment_ma = _resolve_heater_load(
+            state_names,
+            model_dict,
+            latest_hk,
+            errors,
+        )
+        state_names += heater_states
     missing = [s for s in state_names if s not in model_dict]
     if missing:
         errors.append(f"Unknown state(s) {missing} for model '{model}'")
@@ -1417,7 +1493,7 @@ def consumption_check(state_names, psu_sample: dict, errors: list[str], latest_h
         return None
     measured_current_ma = float(psu_sample.get("PSU_EB_I") or 0.0) * 1000.0
     psu_voltage_v = _psu_channel_4_voltage(psu_sample)
-    base = _expected_consumption_ma(model, state_names, model_dict, psu_voltage_v)
+    base = _expected_consumption_ma(model, state_names, model_dict, psu_voltage_v) + heater_adjustment_ma
     tolerance_ma = eb_config.PSU_CONSUMPTION_TOLERANCE_MA
     min_i = base - tolerance_ma
     max_i = base + tolerance_ma
@@ -1520,17 +1596,24 @@ def resolve_consumption_bounds(
     else:
         resolved_states = list(state_names)
 
+    heater_adjustment_ma = 0.0
     if latest_hk is not None:
-        heater_states = verify_heater_states(latest_hk, errors)
-        if not any(s in HEATER_INCLUSIVE_STATES for s in resolved_states):
-            resolved_states += heater_states
+        heater_states, heater_adjustment_ma = _resolve_heater_load(
+            resolved_states,
+            model_dict,
+            latest_hk,
+            errors,
+        )
+        resolved_states += heater_states
 
     missing = [s for s in resolved_states if s not in model_dict]
     if missing:
         errors.append(f"Unknown state(s) {missing} for model '{model}'")
         return None
 
-    base_current_ma = _expected_consumption_ma(model, resolved_states, model_dict, psu_voltage_v)
+    base_current_ma = (
+        _expected_consumption_ma(model, resolved_states, model_dict, psu_voltage_v) + heater_adjustment_ma
+    )
     tolerance_ma = eb_config.PSU_CONSUMPTION_TOLERANCE_MA
     min_i = base_current_ma - tolerance_ma
     max_i = base_current_ma + tolerance_ma

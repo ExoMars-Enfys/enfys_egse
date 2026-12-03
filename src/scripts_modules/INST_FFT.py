@@ -113,14 +113,19 @@ def _tec_ramp_before_acquisition(interface: Any, tec_setpoint_adu: int, label: s
 
 
 def _read_ob_trps(interface: Any) -> dict[str, int] | None:
-    """Request fresh HK and return the 12-bit OB mechanism/motor/detector TRP ADUs."""
+    """Request fresh HK and return 12-bit OB digital, mechanism, motor, and detector TRP ADUs."""
     sequence = ebpu.get_hk_sequence()
     ebtcs.hk_request(interface, 0)
     hk = ebpu.wait_for_fresh_hk(timeout=5.0, after_sequence=sequence)
     if hk is None or not getattr(hk, "OB_HK_ID", 0):
         return None
     trps = {}
-    for name, field in (("MECH", "OB_MECHANISM_TRP"), ("MOTOR", "OB_MOTOR_TRP"), ("DET", "OB_DETECTOR_TRP")):
+    for name, field in (
+        ("DIGITAL", "OB_DIGITAL_TRP"),
+        ("MECH", "OB_MECHANISM_TRP"),
+        ("MOTOR", "OB_MOTOR_TRP"),
+        ("DET", "OB_DETECTOR_TRP"),
+    ):
         raw = getattr(hk, field, None)
         if raw is None:
             return None
@@ -138,6 +143,10 @@ def _mech_heater_allowed(trps: dict[str, int] | None) -> bool:
 
 def _det_heater_allowed(trps: dict[str, int] | None) -> bool:
     return trps is not None and trps["DET"] <= eb_config.HEATER_ENABLE_MAX_TRP_ADU
+
+
+def _heater_config_allowed(trps: dict[str, int] | None) -> bool:
+    return trps is not None and trps["DIGITAL"] <= eb_config.HEATER_ENABLE_MAX_TRP_ADU
 
 
 def _skip_heater_check(label: str, trps: dict[str, int] | None) -> None:
@@ -203,12 +212,18 @@ def run_fft(verification: bool = True) -> None:
 
     # region Heater Checks
     time.sleep(1)
-    ebtcs.set_heater_configs(interface, 0x00, 0x08A3, 0x0881, 0x08A3, 0x0881)
+    startup_trps = _read_ob_trps(interface)
+    startup_heater_configs_allowed = _heater_config_allowed(startup_trps)
+    startup_mech_heater_allowed = _mech_heater_allowed(startup_trps)
+    startup_det_heater_allowed = _det_heater_allowed(startup_trps)
+    if not startup_heater_configs_allowed:
+        _skip_heater_check("heater check configuration", startup_trps)
+    else:
+        ebtcs.set_heater_configs(interface, 0x00, 0x08A3, 0x0881, 0x08A3, 0x0881)
 
     # ?Enable Mech Heater - Standby + Mech HTR (only at or below +40 C)
-    trps = _read_ob_trps(interface)
-    if not _mech_heater_allowed(trps):
-        _skip_heater_check("mech heater check", trps)
+    if not (startup_heater_configs_allowed and startup_mech_heater_allowed):
+        _skip_heater_check("mech heater check", startup_trps)
     else:
         ebtcs.en_mech_heater(interface, 0x1)
         ebtcs.hk_request(interface, 0)
@@ -231,9 +246,8 @@ def run_fft(verification: bool = True) -> None:
         ebtcs.en_mech_heater(interface, 0x0)
 
     # ?Enable Det Heater - Standby + Det HTR (only at or below +40 C)
-    trps = _read_ob_trps(interface)
-    if not _det_heater_allowed(trps):
-        _skip_heater_check("det heater check", trps)
+    if not (startup_heater_configs_allowed and startup_det_heater_allowed):
+        _skip_heater_check("det heater check", startup_trps)
     else:
         ebtcs.en_det_heater(interface, 0x1)
         ebtcs.hk_request(interface, 0)
@@ -256,9 +270,12 @@ def run_fft(verification: bool = True) -> None:
         ebtcs.en_det_heater(interface, 0x0)
 
     # ?Turn on both heaters - State 2 - OB Heating (only if both may be enabled)
-    trps = _read_ob_trps(interface)
-    if not (_mech_heater_allowed(trps) and _det_heater_allowed(trps)):
-        _skip_heater_check("State2 dual heater check", trps)
+    if not (
+        startup_heater_configs_allowed
+        and startup_mech_heater_allowed
+        and startup_det_heater_allowed
+    ):
+        _skip_heater_check("State2 dual heater check", startup_trps)
     else:
         ebtcs.en_mech_heater(interface, 0x1)
         ebtcs.en_det_heater(interface, 0x1)
@@ -479,9 +496,16 @@ def run_fft(verification: bool = True) -> None:
     ebtcs.set_hk_rate(interface, 0, 1)
     ebtcs.en_mech_heater(interface, 0x0)
     ebtcs.en_det_heater(interface, 0x0)
-    ebtcs.set_heater_configs(interface, 0x00, 0x08D3, 0x08A3, 0x08D3, 0x08A3)
-    ebtcs.en_mech_heater(interface, 0x1)
-    ebtcs.en_det_heater(interface, 0x1)
+    if not (
+        startup_heater_configs_allowed
+        and startup_mech_heater_allowed
+        and startup_det_heater_allowed
+    ):
+        _skip_heater_check("State 3 heater enable", startup_trps)
+    else:
+        ebtcs.set_heater_configs(interface, 0x00, 0x08D3, 0x08A3, 0x08D3, 0x08A3)
+        ebtcs.en_mech_heater(interface, 0x1)
+        ebtcs.en_det_heater(interface, 0x1)
     ebtcs.generic_tc(interface, 0x0, 0x6, 0x64, 0xC4, 0x01, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
 
     ebtcs.en_mech_board(interface, 0x1)
@@ -550,9 +574,16 @@ def run_fft(verification: bool = True) -> None:
     # ?State 6 SCI ACQ with heaters ON
     ebtcs.en_mech_heater(interface, 0x0)
     ebtcs.en_det_heater(interface, 0x0)
-    ebtcs.set_heater_configs(interface, 0x00, 0x08A3, 0x0881, 0x08A3, 0x0881)
-    ebtcs.en_mech_heater(interface, 0x1)
-    ebtcs.en_det_heater(interface, 0x1)
+    if not (
+        startup_heater_configs_allowed
+        and startup_mech_heater_allowed
+        and startup_det_heater_allowed
+    ):
+        _skip_heater_check("State 6 acquisition with heaters", startup_trps)
+    else:
+        ebtcs.set_heater_configs(interface, 0x00, 0x08A3, 0x0881, 0x08A3, 0x0881)
+        ebtcs.en_mech_heater(interface, 0x1)
+        ebtcs.en_det_heater(interface, 0x1)
     ebtcs.set_acq_configs(
         interface,
         0x01,

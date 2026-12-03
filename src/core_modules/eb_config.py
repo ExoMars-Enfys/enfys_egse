@@ -1,7 +1,7 @@
 """EB test configuration."""
 
-# EB heater enable cutoff: +40 C represented as a 12-bit TRP ADU.
-HEATER_ENABLE_MAX_TRP_ADU = 2196
+
+HEATER_ENABLE_MAX_TRP_ADU = 2160# EB heater enable cutoff: +40 C (2196 ADU); 0 C ≈ 2047 ADU, 30 C ≈ 2160 ADU.
 # TEC current configuration used by FFT and power-state verification.
 # Change these values together when a different TEC clamp is required.
 TEC_CURRENT_SETPOINT_ADU = 3550  # Commanded SET_TEC_CURRENT value (0x0E66)

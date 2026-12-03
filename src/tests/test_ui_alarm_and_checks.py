@@ -119,6 +119,46 @@ def test_unknown_or_off_voltage_uses_existing_model_consumption(monkeypatch):
     assert errors == []
 
 
+def test_state6_does_not_add_unexpected_heater_load_to_psu_expectation(monkeypatch):
+    monkeypatch.setattr(urc._nicegui_app.state, "current_model", "EM", raising=False)
+    hk = SimpleNamespace(
+        THRM_STATUS=SimpleNamespace(MM=0, MA=0, DM=0, DA=0, HMS=1, HDS=1),
+        OB_MECHANISM_TRP=2000 << 4,
+        OB_MOTOR_TRP=2000 << 4,
+        OB_DETECTOR_TRP=2000 << 4,
+    )
+    errors = []
+
+    measured = urc.consumption_check(
+        "State6",
+        {"PSU_EB_I": 0.257},
+        errors,
+        hk,
+    )
+
+    assert measured == pytest.approx(257.0)
+    assert any("PSU_EB_I out of range" in error for error in errors)
+    assert not any("Unknown state" in error for error in errors)
+
+
+def test_heater_cutoff_removes_ineligible_load_from_heater_inclusive_state(monkeypatch):
+    monkeypatch.setattr(urc._nicegui_app.state, "current_model", "EM", raising=False)
+    hk = SimpleNamespace(
+        THRM_STATUS=SimpleNamespace(MM=0, MA=0, DM=0, DA=0, HMS=0, HDS=0),
+        OB_MECHANISM_TRP=2300 << 4,
+        OB_MOTOR_TRP=2300 << 4,
+        OB_DETECTOR_TRP=2000 << 4,
+    )
+    errors = []
+
+    bounds = urc.resolve_consumption_bounds("State2", errors, hk)
+
+    assert bounds is not None
+    assert bounds[0] == ["State2"]
+    assert bounds[1:] == pytest.approx((122.0, 142.0))
+    assert errors == []
+
+
 def test_windowed_consumption_uses_voltage_from_captured_samples(monkeypatch):
     monkeypatch.setattr(urc._nicegui_app.state, "current_model", "FM", raising=False)
     monkeypatch.setattr(urc, "wait_for_fresh_psu", lambda **_kwargs: {"PSU_EB_V": 26.0})
