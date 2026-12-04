@@ -1,7 +1,7 @@
 """EB test configuration."""
 
-
-HEATER_ENABLE_MAX_TRP_ADU = 2160# EB heater enable cutoff: +40 C (2196 ADU); 0 C ≈ 2047 ADU, 30 C ≈ 2160 ADU.
+# EB heater enable cutoff: +40 C represented as a 12-bit TRP ADU.
+HEATER_ENABLE_MAX_TRP_ADU = 2007
 # TEC current configuration used by FFT and power-state verification.
 # Change these values together when a different TEC clamp is required.
 TEC_CURRENT_SETPOINT_ADU = 3550  # Commanded SET_TEC_CURRENT value (0x0E66)
@@ -14,9 +14,9 @@ TEC_CURRENT_TOLERANCE_A = 0.05  # Allowed +/- current tolerance, amps
 POST_EXPECTED_CRC = {  # CRCs for combined patch v3.2.8 and v3.6.2
     "ASW_IMAGE_1_CRC": 0xBAF7,
     "ASW_IMAGE_2_CRC": 0xBC91,
-    "ASW_IMAGE_3_CRC": 0x4FD5,
-    "ASW_IMAGE_4_CRC": 0xE39A,
-    "ASW_IMAGE_5_CRC": 0x440F,
+    "ASW_IMAGE_3_CRC": 0x83D6,
+    "ASW_IMAGE_4_CRC": 0x9B18,
+    "ASW_IMAGE_5_CRC": 0xBAF8,
     "BSW_IMAGE_CRC": 0xD2D7,
     "MEASUREMENT_TABLE_CRC": 0x7952, # msrmt table v1.1.3_7952
 }
@@ -97,14 +97,14 @@ MODEL_CONSUMPTION = {
         "TEC65": 140,  #! need to probably check and update
     },
     "PFM": {
-        "State1": 95,   # 95 - EMC | 84 - FFT
-        "Standby": 117, # 117 - EMC | 103 - FFT
-        "State2": 177,  # 175 - EMC | 163 - FFT
-        "State3": 195,  # 190 - EMC | 180 - FFT
-        "State4": 325,  # 325 - EMC | 310 - FFT
-        "State5": 265,  # 255 - EMC | 230 - FFT
+        "State1": 84,   # 95 - EMC | 84 - FFT
+        "Standby": 103, # 117 - EMC | 103 - FFT
+        "State2": 163,  # 175 - EMC | 163 - FFT
+        "State3": 180,  # 190 - EMC | 180 - FFT
+        "State4": 310,  # 325 - EMC | 310 - FFT
+        "State5": 245,  # 255 - EMC | 230 - FFT
         "State6": 210,  #Pretty much same
-        "State7": 385,  # 380 - EMC | 360 - FFT
+        "State7": 360,  # 380 - EMC | 360 - FFT
         "Mech": 4,
         "Det": 10,
         "DetHTR": 19,
@@ -166,14 +166,22 @@ PSU_MODEL_CONSUMPTION_BY_VOLTAGE_MA = {
             "State7": 356.22,
         },
         "FM": {
-            "State1": 95,
-            "Standby": 117,
-            "State2": 177,
-            "State3": 195,
-            "State4": 325,
-            "State5": 255,
-            "State6": 210,
-            "State7": 385,
+            "State1": 84,   # 95 - EMC | 84 - FFT
+            "Standby": 103, # 117 - EMC | 103 - FFT
+            "State2": 163,  # 175 - EMC | 163 - FFT
+            "State3": 180,  # 190 - EMC | 180 - FFT
+            "State4": 310,  # 325 - EMC | 310 - FFT
+            "State5": 245,  # 255 - EMC | 230 - FFT
+            "State6": 210,  #Pretty much same
+            "State7": 360,  # 380 - EMC | 360 - FFT
+            "Mech": 4,
+            "Det": 10,
+            "DetHTR": 19,
+            "MechHTR": 38,
+            "Moving": 50,
+            "TEC_0_9A": 130,
+            "TEC35": 100,
+            "TEC65": 140,  #! need to probably check and update
         },
     },
     29.4: {
