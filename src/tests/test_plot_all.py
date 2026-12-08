@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from io import StringIO
 from types import SimpleNamespace
 
 import matplotlib.dates as mdates
@@ -6,13 +7,139 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 import pytest
 
+import analysis_modules.plot_all as plot_all
 from analysis_modules.plot_all import (
     ClickHandler,
     build_hk_motor_anchors,
     build_sci_temperature_series,
     discover_rs422_logs,
     interpolate_mode0_sci_times,
+    _draw_all_axes,
+    _format_shared_time_axis,
+    _install_plot_only_save,
+    _layout_plot_axes,
+    _scaled_font_size,
 )
+
+
+def test_scaled_font_size_preserves_relative_plot_sizes(monkeypatch):
+    monkeypatch.setattr(plot_all, "PLOT_FONT_SIZE", 14)
+    assert _scaled_font_size(9) == pytest.approx(10.5)
+
+
+def test_plot_layout_adds_font_scaled_spacing_and_height(monkeypatch):
+    monkeypatch.setattr(plot_all, "PLOT_FONT_SIZE", 48)
+    figure = Figure(figsize=(16, 21), dpi=72)
+    FigureCanvasAgg(figure)
+    axes = [figure.add_subplot(7, 1, index + 1) for index in range(7)]
+    for ax in axes:
+        ax.set_title("HK Parameter: OB_THERMAL_STATUS", fontsize=_scaled_font_size(13))
+        ax.set_ylabel("Intensity", fontsize=48)
+        ax.tick_params(axis="y", labelsize=48)
+    _format_shared_time_axis(axes)
+    axes[-1].tick_params(axis="x", labelsize=48)
+
+    _layout_plot_axes(figure, axes)
+    figure.canvas.draw()
+
+    gap_inches = max(0.5, 48 * 3.5 / 72)
+    min_panel_height = max(1.2, 48 * 4 / 72)
+    bottom_margin = max(1.8, 48 * 8 / 72)
+    required_height = (bottom_margin + 7 * min_panel_height + 6 * gap_inches) / 0.88
+    assert figure.get_figheight() >= required_height
+    renderer = figure.canvas.get_renderer()
+    figure_bbox = figure.bbox
+    for upper, lower in zip(axes, axes[1:]):
+        gap = (upper.get_position().y0 - lower.get_position().y1) * figure.get_figheight()
+        assert gap == pytest.approx(gap_inches)
+        assert lower.title.get_window_extent(renderer).y1 <= upper.get_window_extent(renderer).y0
+    visible_text = [
+        *(ax.yaxis.label for ax in axes),
+        *(label for ax in axes for label in ax.get_yticklabels()),
+        axes[-1].xaxis.label,
+        *axes[-1].get_xticklabels(),
+    ]
+    for text in visible_text:
+        if text.get_visible():
+            bbox = text.get_window_extent(renderer)
+            assert bbox.x0 >= figure_bbox.x0
+            assert bbox.y0 >= figure_bbox.y0
+            assert bbox.x1 <= figure_bbox.x1
+            assert bbox.y1 <= figure_bbox.y1
+
+
+def test_shared_time_axis_labels_only_the_bottom_visible_panel():
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    upper_ax, lower_ax = figure.subplots(2, 1, sharex=True)
+
+    _format_shared_time_axis([upper_ax, lower_ax])
+    figure.canvas.draw()
+
+    assert not any(label.get_visible() for label in upper_ax.get_xticklabels())
+    assert any(label.get_visible() for label in lower_ax.get_xticklabels())
+    assert upper_ax.get_xlabel() == ""
+    assert lower_ax.get_xlabel() == "Time (HH:MM:SS)"
+
+
+def test_saving_figure_omits_controls_but_keeps_title_and_restores_them():
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    plot_ax = figure.add_subplot(1, 1, 1)
+    plot_ax.plot([0, 1], [1, 2], label="sample data")
+    plot_ax.legend()
+    figure.suptitle("Log plot title")
+    button_ax = figure.add_axes((0.2, 0.92, 0.2, 0.04))
+    button_ax.text(0.5, 0.5, "UI BUTTON", ha="center", va="center")
+    _install_plot_only_save(figure, [button_ax])
+
+    output = StringIO()
+    figure.savefig(output, format="svg")
+
+    assert "Log plot title" in output.getvalue()
+    assert "sample data" in output.getvalue()
+    assert "UI BUTTON" not in output.getvalue()
+    assert button_ax.get_visible()
+
+
+def test_sci_legends_include_each_selected_channel():
+    timestamp = datetime(2026, 9, 24, 10, 0, 0)
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    axes = figure.subplots(7, 1)
+
+    _draw_all_axes(
+        *axes,
+        fig=figure,
+        hk_timestamps=[],
+        temp_data={},
+        sci_temp_data={},
+        volt_data={},
+        gaps=[],
+        temp_jumps={},
+        volt_jumps={},
+        sci_datetimes=[timestamp, timestamp + timedelta(seconds=1)],
+        sci_abs_steps=[100, 101],
+        sci_sample_modes=[1, 1],
+        swir_low=[10, 11],
+        swir_med=[20, 21],
+        swir_high=[30, 31],
+        mwir_low=[40, 41],
+        mwir_med=[50, 51],
+        mwir_high=[60, 61],
+        packet_boundaries=[(0, 1, 1, timestamp, 1)],
+    )
+
+    assert [text.get_text() for text in axes[5].get_legend().get_texts()] == [
+        "SWIR_LOW",
+        "SWIR_MED",
+        "SWIR_HIGH",
+    ]
+    assert [text.get_text() for text in axes[6].get_legend().get_texts()] == [
+        "MWIR_LOW",
+        "MWIR_MED",
+        "MWIR_HIGH",
+    ]
 
 
 def test_discover_rs422_logs_recursively_expands_folders_and_deduplicates(tmp_path):

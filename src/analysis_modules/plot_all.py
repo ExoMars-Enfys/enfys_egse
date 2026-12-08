@@ -44,6 +44,81 @@ if callable(_reconfigure):
 DEFAULT_LOG_DIRECTORY = Path.home()
 RS422_TIME_OFFSET_HOURS = 1.0
 _DATAPOINT_PICK_RADIUS_PX = 10
+PLOT_FONT_SIZE = 15.0
+PLOT_FIGURE_BASE_WIDTH = 16.0
+PLOT_FIGURE_BASE_HEIGHT = 21.0
+
+
+def _scaled_font_size(points):
+    return PLOT_FONT_SIZE * points / 12.0
+
+
+def _layout_plot_axes(fig, visible_axes):
+    if not visible_axes:
+        return
+
+    font_size = max(PLOT_FONT_SIZE, 1.0)
+    gap_inches = max(0.5, font_size * 3.5 / 72.0)
+    min_panel_height = max(1.2, font_size * 4.0 / 72.0)
+    bottom_margin_inches = max(1.8, font_size * 8.0 / 72.0)
+    required_height = (
+        bottom_margin_inches
+        + len(visible_axes) * min_panel_height
+        + (len(visible_axes) - 1) * gap_inches
+    ) / 0.88
+    left_margin_inches = max(1.28, font_size * 5.0 / 72.0)
+    right_margin_inches = max(0.96, font_size * 2.5 / 72.0)
+    min_panel_width = max(8.0, font_size * 18.0 / 72.0)
+    figure_width = max(
+        PLOT_FIGURE_BASE_WIDTH,
+        left_margin_inches + right_margin_inches + min_panel_width,
+    )
+    figure_height = max(PLOT_FIGURE_BASE_HEIGHT, required_height)
+    fig.set_size_inches(figure_width, figure_height, forward=True)
+
+    layout_top = 0.88
+    gap = gap_inches / figure_height
+    layout_bottom = bottom_margin_inches / figure_height
+    panel_height = (layout_top - layout_bottom - gap * (len(visible_axes) - 1)) / len(visible_axes)
+    left = left_margin_inches / figure_width
+    panel_width = 1.0 - left - right_margin_inches / figure_width
+    y = layout_top - panel_height
+    for ax in visible_axes:
+        ax.set_position((left, y, panel_width, panel_height))
+        y -= panel_height + gap
+
+
+def _format_shared_time_axis(visible_axes):
+    if not visible_axes:
+        return
+
+    for ax in visible_axes:
+        ax.tick_params(axis="x", labelbottom=False)
+
+    bottom_ax = visible_axes[-1]
+    bottom_ax.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M:%S"))
+    bottom_ax.xaxis.set_major_locator(mdates.AutoDateLocator())
+    bottom_ax.tick_params(axis="x", labelbottom=True, labelrotation=45)
+    bottom_ax.set_xlabel("Time (HH:MM:SS)")
+    for label in bottom_ax.get_xticklabels():
+        label.set_ha("right")
+
+
+def _install_plot_only_save(fig, control_axes):
+    original_savefig = fig.savefig
+
+    def _savefig(*args, **kwargs):
+        visibility = [ax.get_visible() for ax in control_axes]
+        try:
+            for ax in control_axes:
+                ax.set_visible(False)
+            return original_savefig(*args, **kwargs)
+        finally:
+            for ax, was_visible in zip(control_axes, visibility):
+                ax.set_visible(was_visible)
+            fig.canvas.draw_idle()
+
+    fig.savefig = _savefig
 
 
 def _parse_rs422_timestamp(line, offset):
@@ -1445,7 +1520,7 @@ class ClickHandler:
             xy=(numeric_x, numeric_y),
             xytext=(14, 14),
             textcoords="offset points",
-            fontsize=9,
+            fontsize=_scaled_font_size(9),
             bbox={"boxstyle": "round,pad=0.35", "facecolor": "white", "edgecolor": "#333333", "alpha": 0.95},
             arrowprops={"arrowstyle": "->", "color": "#333333"},
             zorder=20,
@@ -1917,7 +1992,7 @@ def _draw_all_axes(
             transform=ax.transAxes,
             ha="center",
             va="center",
-            fontsize=9,
+            fontsize=_scaled_font_size(9),
             color="gray",
         )
         ax.grid(True, alpha=0.3)
@@ -1972,7 +2047,7 @@ def _draw_all_axes(
                 )
             handles, labels = ax_temp.get_legend_handles_labels()
             if handles:
-                ax_temp.legend(loc="best", fontsize=7)
+                ax_temp.legend(loc="best", fontsize=_scaled_font_size(7))
 
     # Voltages
     if ax_volt.get_visible():
@@ -2010,7 +2085,7 @@ def _draw_all_axes(
                 ax_volt.axvline(ts, color="crimson", linestyle="--", linewidth=1.0, alpha=0.55)
             handles, labels = ax_volt.get_legend_handles_labels()
             if handles:
-                ax_volt.legend(loc="best", fontsize=7)
+                ax_volt.legend(loc="best", fontsize=_scaled_font_size(7))
 
     # Error/warning bytes
     if ax_err.get_visible():
@@ -2031,7 +2106,7 @@ def _draw_all_axes(
             ax_err.grid(True, alpha=0.3)
             handles, labels = ax_err.get_legend_handles_labels()
             if handles:
-                ax_err.legend(loc="best", fontsize=7)
+                ax_err.legend(loc="best", fontsize=_scaled_font_size(7))
 
     def _plot_psu_axis(ax_psu, panel_key, channel, title):
         if ax_psu is None or not ax_psu.get_visible():
@@ -2050,7 +2125,7 @@ def _draw_all_axes(
                 transform=ax_psu.transAxes,
                 ha="center",
                 va="center",
-                fontsize=9,
+                fontsize=_scaled_font_size(9),
                 color="gray",
             )
             ax_psu.set_ylabel("PSU I (A)")
@@ -2085,7 +2160,7 @@ def _draw_all_axes(
                 transform=ax_psu.transAxes,
                 ha="center",
                 va="center",
-                fontsize=9,
+                fontsize=_scaled_font_size(9),
                 color="gray",
             )
 
@@ -2102,7 +2177,7 @@ def _draw_all_axes(
 
         handles, labels = ax_psu.get_legend_handles_labels()
         if handles:
-            ax_psu.legend(loc="best", fontsize=7)
+            ax_psu.legend(loc="best", fontsize=_scaled_font_size(7))
 
         ax_psu.set_ylabel("PSU I (mA)")
         ax_psu.set_title(title)
@@ -2182,7 +2257,7 @@ def _draw_all_axes(
                     x_values,
                     segment_values,
                     s=2,
-                    label=label if plotted == 0 and segment_number == 0 else None,
+                    label=label if segment_number == 0 else None,
                     alpha=0.6,
                 )
                 ax.plot(x_values, segment_values, linewidth=0.3, alpha=0.4)
@@ -2193,7 +2268,6 @@ def _draw_all_axes(
             return
         ax.set_ylabel("Intensity")
         ax.set_title(title)
-        ax.set_xlabel("Time (HH:MM:SS)")
         ax.grid(True, alpha=0.3)
         for boundary in packet_boundaries:
             _start, _end, packet_num, packet_rx_ts, _packet_mode = boundary[:5]
@@ -2209,7 +2283,7 @@ def _draw_all_axes(
                 rotation=90,
                 va="top",
                 ha="left",
-                fontsize=8,
+                fontsize=_scaled_font_size(8),
                 color="red",
                 alpha=0.7,
             )
@@ -2217,7 +2291,7 @@ def _draw_all_axes(
             ax.axvline(ts, color="crimson", linestyle="--", linewidth=1.0, alpha=0.35)
         handles, labels = ax.get_legend_handles_labels()
         if handles:
-            ax.legend(loc="upper right", fontsize=7)
+            ax.legend(loc="upper right", fontsize=_scaled_font_size(7))
 
     _plot_sci_panel(
         ax_swir,
@@ -2246,7 +2320,7 @@ def _draw_all_axes(
                 transform=ax_custom.transAxes,
                 ha="center",
                 va="center",
-                fontsize=9,
+                fontsize=_scaled_font_size(9),
                 color="gray",
             )
             ax_custom.set_title(
@@ -2302,39 +2376,31 @@ def _draw_all_axes(
         ax_custom.grid(True, alpha=0.3)
         handles, _labels = ax_custom.get_legend_handles_labels()
         if handles:
-            ax_custom.legend(loc="best", fontsize=8)
+            ax_custom.legend(loc="best", fontsize=_scaled_font_size(8))
         for ts_err in active_error_times:
             ax_custom.axvline(ts_err, color="crimson", linestyle="--", linewidth=1.0, alpha=0.35)
 
     visible_axes = [ax for ax in axes if ax is not None and ax.get_visible()]
-    if visible_axes:
-        bottom_ax = visible_axes[-1]
-        bottom_ax.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M:%S"))
-        bottom_ax.xaxis.set_major_locator(mdates.AutoDateLocator())
-        bottom_ax.set_xlabel("Time (HH:MM:SS)")
-    fig.autofmt_xdate(rotation=45, ha="right")
+    _format_shared_time_axis(visible_axes)
 
-    # Give every visible plot (built-in and single-parameter) exactly the same
-    # height.  Do this after autofmt_xdate/subplot adjustment so Matplotlib
-    # cannot resize only the original subplot axes after custom axes are added.
-    if visible_axes:
-        layout_top = 0.88
-        layout_bottom = 0.06
-        gap = 0.012
-        available_h = layout_top - layout_bottom - gap * (len(visible_axes) - 1)
-        panel_h = available_h / len(visible_axes)
-        y = layout_top - panel_h
-        for ax in visible_axes:
-            ax.set_position((0.08, y, 0.86, panel_h))
-            y -= panel_h + gap
+    # Keep one shared time label below the final visible panel and reserve
+    # enough physical space between panels for the selected font size.
+    _layout_plot_axes(fig, visible_axes)
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 
 def main():
+    global PLOT_FONT_SIZE
     parser = argparse.ArgumentParser(description="Combined HK/SCI/PSU plot for RS422 and native OB logs")
     parser.add_argument("--rs422-log", type=Path, nargs="+", default=None)
+    parser.add_argument(
+        "--font-size",
+        type=float,
+        default=PLOT_FONT_SIZE,
+        help="Base Matplotlib font size in points (default: 12)",
+    )
     parser.add_argument(
         "--ob-log",
         type=Path,
@@ -2347,6 +2413,19 @@ def main():
     )
     parser.add_argument("--rs422-offset-hours", type=float, default=RS422_TIME_OFFSET_HOURS)
     args = parser.parse_args()
+    if args.font_size <= 0:
+        parser.error("--font-size must be greater than zero")
+    PLOT_FONT_SIZE = args.font_size
+    mpl.rcParams.update(
+        {
+            "font.size": PLOT_FONT_SIZE,
+            "axes.labelsize": PLOT_FONT_SIZE,
+            "axes.titlesize": _scaled_font_size(13),
+            "xtick.labelsize": PLOT_FONT_SIZE,
+            "ytick.labelsize": PLOT_FONT_SIZE,
+            "legend.fontsize": PLOT_FONT_SIZE,
+        }
+    )
     if args.rs422_log is None and not args.ob_log:
         args.rs422_log = []
     elif args.rs422_log is None:
@@ -3011,7 +3090,7 @@ def main():
         ax.patch.set_edgecolor("#3b4a5a")
         ax.patch.set_linewidth(1.0)
         button.label.set_color(text_color)
-        button.label.set_fontsize(9)
+        button.label.set_fontsize(_scaled_font_size(9))
         return button
 
     button_x = [0.055, 0.152, 0.249, 0.346, 0.443, 0.540, 0.637, 0.734, 0.831]
@@ -3034,6 +3113,20 @@ def main():
     btn_psu = _make_legend_button(ax_btn_psu, "Open PSU", face="#e7e7e7", hover="#d0d0d0")
     ax_btn_reload = fig.add_axes((button_x[8], 0.92, button_w, 0.024))
     btn_reload = _make_legend_button(ax_btn_reload, "\u27f3 Reload", face="#dfeafc", hover="#bad3ff")
+    _install_plot_only_save(
+        fig,
+        (
+            ax_btn_plots,
+            ax_btn_params,
+            ax_btn_replay,
+            ax_btn_axis,
+            ax_btn_errors,
+            ax_btn_rs422,
+            ax_btn_ob,
+            ax_btn_psu,
+            ax_btn_reload,
+        ),
+    )
 
     state: dict[str, object] = {
         "cid": None,
@@ -3611,7 +3704,12 @@ def main():
                 "\nUse the Errors button for error transitions, or click near any plotted data point for exact X/Y values."
             )
 
-        fig.suptitle(_title_for_logs(result["valid_logs"]), fontsize=13, fontweight="bold", y=0.985)
+        fig.suptitle(
+            _title_for_logs(result["valid_logs"]),
+            fontsize=_scaled_font_size(13),
+            fontweight="bold",
+            y=0.985,
+        )
         fig.canvas.draw_idle()
         if view is primary_view:
             _install_replay_cursor(play=False)
@@ -3634,6 +3732,7 @@ def main():
             "error_events": [],
         }
         view_buttons = []
+        control_axes = []
         for x, label, callback, face, hover in (
             (0.32, "Plots", _show_plot_selector, "#dfe7ff", "#bfd1ff"),
             (0.44, "Params", _show_parameter_selector, "#dff7e6", "#b8ecc5"),
@@ -3642,6 +3741,8 @@ def main():
             button = _make_legend_button(button_ax, label, face=face, hover=hover)
             button.on_clicked(callback)
             view_buttons.append(button)
+            control_axes.append(button_ax)
+        _install_plot_only_save(view_fig, control_axes)
         view["buttons"] = view_buttons
         view_fig.show()
         return view
