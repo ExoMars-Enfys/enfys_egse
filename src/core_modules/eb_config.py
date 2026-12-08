@@ -1,7 +1,7 @@
 """EB test configuration."""
 
 # EB heater enable cutoff: +40 C represented as a 12-bit TRP ADU.
-HEATER_ENABLE_MAX_TRP_ADU = 2007
+HEATER_ENABLE_MAX_TRP_ADU = 2047 #2047 for 0oC 2160 for 30oC
 # TEC current configuration used by FFT and power-state verification.
 # Change these values together when a different TEC clamp is required.
 TEC_CURRENT_SETPOINT_ADU = 3550  # Commanded SET_TEC_CURRENT value (0x0E66)
@@ -12,13 +12,13 @@ TEC_CURRENT_TOLERANCE_A = 0.05  # Allowed +/- current tolerance, amps
 # Expected firmware/table CRCs reported in the EB POST packet. Keep in one
 # place so image/table updates only require a change here.
 POST_EXPECTED_CRC = {  # CRCs for combined patch v3.2.8 and v3.6.2
-    "ASW_IMAGE_1_CRC": 0xBAF7,
-    "ASW_IMAGE_2_CRC": 0xBC91,
-    "ASW_IMAGE_3_CRC": 0x83D6,
-    "ASW_IMAGE_4_CRC": 0x9B18,
-    "ASW_IMAGE_5_CRC": 0xBAF8,
+    "ASW_IMAGE_1_CRC": 0x06C6,
+    "ASW_IMAGE_2_CRC": 0x7686,
+    "ASW_IMAGE_3_CRC": 0xA959,
+    "ASW_IMAGE_4_CRC": 0x5CEC,
+    "ASW_IMAGE_5_CRC": 0x49D9,
     "BSW_IMAGE_CRC": 0xD2D7,
-    "MEASUREMENT_TABLE_CRC": 0x7952, # msrmt table v1.1.3_7952
+    "MEASUREMENT_TABLE_CRC": 0xF007, # msrmt table from 3.9.2 release
 }
 
 # ----Power State Limits based on Model-------------------------------------------------------------
