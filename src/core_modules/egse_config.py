@@ -8,7 +8,7 @@ from typing import Any
 DEBUG_LEVEL = logging.INFO
 DEFAULT_PREFIX = datetime.now().strftime("%Y%m%dT%H%M%S")
 DEFAULT_PATH = Path.cwd() / "logs" / DEFAULT_PREFIX
-DEFAULT_EB_PATH = r"C:\wdir\EB\EB_EGSE"
+DEFAULT_EB_PATH = r"C:\wdir\EB_EGSE"
 DEFAULT_STARTUP_MODE = "OB"
 
 DEFAULT_OB_COM_PORT = 12
@@ -19,7 +19,7 @@ EXP_MODEL_ID = 7
 SHOW_MMS_TEST_TOOLS = False
 
 # PSU Config
-PSU_COM_PORT = 7
+PSU_COM_PORT = 3
 PSU_LOGGING_FREQ = 10  # in HZ
 
 

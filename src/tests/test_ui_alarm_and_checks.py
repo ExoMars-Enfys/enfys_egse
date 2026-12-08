@@ -42,20 +42,26 @@ def test_acquisition_report_preserves_state6_failure(monkeypatch) -> None:
     hk_packets = iter(
         (
             SimpleNamespace(CURRENT_OPERATING_STATE=0x08, SCIENCE_PACKETS_SENT=0),
+            SimpleNamespace(CURRENT_OPERATING_STATE=0x08, SCIENCE_PACKETS_SENT=0),
             SimpleNamespace(CURRENT_OPERATING_STATE=0x00, SCIENCE_PACKETS_SENT=1),
         )
     )
-    times = iter((0.0, 0.0, 151.0, 151.0))
+    times = iter((0.0, 0.0, 0.0, 121.0, 121.0, 122.0, 122.0))
     monkeypatch.setattr(urc, "get_latest_hk", lambda: next(hk_packets))
     monkeypatch.setattr(urc.eb_packet_utility, "get_sci_received_count", lambda: 0)
     monkeypatch.setattr(urc, "_warn_if_sci_packets_missing", lambda *_args: None)
-    monkeypatch.setattr(urc, "ProgressNotifier", lambda *_args: SimpleNamespace(finish=lambda: None))
+    monkeypatch.setattr(
+        urc,
+        "ProgressNotifier",
+        lambda *_args: SimpleNamespace(finish=lambda: None, update=lambda _message: None),
+    )
     monkeypatch.setattr(urc, "is_aborted", lambda: False)
     monkeypatch.setattr(urc.time, "monotonic", lambda: next(times))
     monkeypatch.setattr(urc, "notify_positive", lambda _message: None)
     monkeypatch.setattr(urc, "notify_negative", lambda _message: None)
 
-    def consumption(_states, errors, _hk):
+    def consumption(_states, errors, _hk, *, require_operating_state):
+        assert require_operating_state == 0x08
         errors.append("State 6 current out of range")
         return 321.0
 
@@ -68,6 +74,41 @@ def test_acquisition_report_preserves_state6_failure(monkeypatch) -> None:
     assert readings["PSU_EB_I (mA)"] == 321.0
     assert readings["SCIENCE_PACKETS_SENT"] == 1
     assert readings["State 6 power check"] == "Performed"
+
+
+def test_windowed_consumption_excludes_samples_after_required_operating_state(monkeypatch):
+    monkeypatch.setattr(urc, "resolve_consumption_bounds", lambda *_args: (["State6"], 190.0, 210.0))
+    hk_states = iter(
+        (
+            SimpleNamespace(CURRENT_OPERATING_STATE=0x08),
+            SimpleNamespace(CURRENT_OPERATING_STATE=0x08),
+            SimpleNamespace(CURRENT_OPERATING_STATE=0x04),
+            SimpleNamespace(CURRENT_OPERATING_STATE=0x04),
+        )
+    )
+    currents = iter((0.200, 0.200, 0.122, 0.122))
+    monkeypatch.setattr(urc, "wait_for_fresh_psu", lambda **_kwargs: object())
+    monkeypatch.setattr(
+        urc,
+        "get_smoothed_latest_psu",
+        lambda _window: {"PSU_EB_I": next(currents), "PSU_EB_V": 28.0},
+    )
+    monkeypatch.setattr(urc, "get_latest_hk", lambda: next(hk_states))
+    clock = iter((0.0, 0.0, 0.2, 0.4, 0.6, 1.1))
+    monkeypatch.setattr(urc.time, "monotonic", lambda: next(clock))
+    errors = []
+
+    measured = urc.windowed_consumption_check(
+        ["State6"],
+        errors,
+        duration_s=1.0,
+        per_sample_timeout_s=0.1,
+        min_samples=1,
+        require_operating_state=0x08,
+    )
+
+    assert measured == pytest.approx(200.0)
+    assert errors == []
 
 
 @pytest.mark.parametrize(

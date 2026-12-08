@@ -17,7 +17,7 @@ from nicegui import app, run, ui
 # Local modules
 from core_modules import egse_config
 from core_modules import ob_config
-from utility_modules import eb_interface, eb_packet_utility, ebtcs
+from utility_modules import cad_viewer_launcher, eb_interface, eb_packet_utility, ebtcs
 from utility_modules.desktop_launcher import destroy_desktop_window
 from widget_modules import file_dialog_window_widget, ui_runtime_controller
 
@@ -418,6 +418,32 @@ def create_menu(
                 ui.button(
                     "Scope Settings",
                     on_click=_open_scope_settings_dialog,
+                ).classes("w-full whitespace-nowrap rounded-full")
+
+                async def open_cad_preview() -> None:
+                    ui.run_javascript(
+                        "window.enfysCadPreviewWindow = window.open('about:blank', 'EnfysCadPreview');"
+                    )
+                    try:
+                        viewer_url = await run.io_bound(cad_viewer_launcher.start_viewer)
+                    except Exception as exc:
+                        state["logger"].exception("Could not open the isolated CAD preview")
+                        ui.run_javascript(
+                            "if (window.enfysCadPreviewWindow && !window.enfysCadPreviewWindow.closed) "
+                            "window.enfysCadPreviewWindow.close();"
+                        )
+                        ui.notify(f"Could not open CAD preview: {exc}", type="negative")
+                        return
+                    ui.run_javascript(
+                        f"const viewerWindow = window.enfysCadPreviewWindow; "
+                        f"if (viewerWindow && !viewerWindow.closed) viewerWindow.location.href = '{viewer_url}'; "
+                        f"else window.open('{viewer_url}', 'EnfysCadPreview');"
+                    )
+
+                ui.button(
+                    "Motor Stage CAD Preview",
+                    icon="view_in_ar",
+                    on_click=open_cad_preview,
                 ).classes("w-full whitespace-nowrap rounded-full")
 
                 # --- Script selection and controls ---

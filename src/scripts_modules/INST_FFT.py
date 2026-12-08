@@ -4,7 +4,7 @@ import logging
 import time
 from typing import Any, Callable
 
-from core_modules import eb_config
+from core_modules import eb_config, ob_config
 from utility_modules import eb_interface, ebtcs
 from utility_modules import eb_packet_utility as ebpu
 from widget_modules import ui_runtime_controller
@@ -160,6 +160,65 @@ def _skip_heater_check(label: str, trps: dict[str, int] | None) -> None:
     ui_runtime_controller.notify(msg, color="warning")
 
 
+def _fdir_tc_args() -> tuple[int, ...]:
+    not_monitored = eb_config.FDIR_NOT_MONITORED_ADU
+    # Reverse ADU-sorted pairs where the engineering lower limit has the higher ADU.
+    warning_bounds = (
+        eb_config.WLIM_EB_12V_ADU,
+        (eb_config.WLIM_EB_NEG12V_ADU[1], eb_config.WLIM_EB_NEG12V_ADU[0]),
+        eb_config.WLIM_EB_5V_ADU,
+        eb_config.WLIM_EB_3V3_ADU,
+        eb_config.WLIM_EB_TEC_RAIL_ADU,
+        (not_monitored, not_monitored),
+        eb_config.WLIM_EB_MCU_INTERNAL_TEMP_ADU,
+        (not_monitored, not_monitored),
+        (eb_config.WLIM_EB_INTERNAL_TRP_TEMP_ADU[1], eb_config.WLIM_EB_INTERNAL_TRP_TEMP_ADU[0]),
+        (eb_config.WLIM_EB_PSU_BOARD_TEMP_ADU[1], eb_config.WLIM_EB_PSU_BOARD_TEMP_ADU[0]),
+        (not_monitored, not_monitored),
+        ob_config.WLIM_3V3_ADU,
+        ob_config.WLIM_1V5_ADU,
+        eb_config.WLIM_DIGITAL_BOARD_TPR_ADU,
+        eb_config.WLIM_DETECTOR_BOARD_TPR_ADU,
+        eb_config.WLIM_MECHANISM_BOARD_TPR_ADU,
+        eb_config.WLIM_MOTOR_TPR_ADU,
+    )
+    alarm_bounds = (
+        eb_config.ALIM_EB_12V_ADU,
+        (eb_config.ALIM_EB_NEG12V_ADU[1], eb_config.ALIM_EB_NEG12V_ADU[0]),
+        eb_config.ALIM_EB_5V_ADU,
+        eb_config.ALIM_EB_3V3_ADU,
+        eb_config.ALIM_EB_TEC_RAIL_ADU,
+        (not_monitored, not_monitored),
+        eb_config.ALIM_EB_MCU_INTERNAL_TEMP_ADU,
+        (not_monitored, not_monitored),
+        (eb_config.ALIM_EB_INTERNAL_TRP_TEMP_ADU[1], eb_config.ALIM_EB_INTERNAL_TRP_TEMP_ADU[0]),
+        (eb_config.ALIM_EB_PSU_BOARD_TEMP_ADU[1], eb_config.ALIM_EB_PSU_BOARD_TEMP_ADU[0]),
+        (not_monitored, not_monitored),
+        ob_config.ALIM_3V3_ADU,
+        ob_config.ALIM_1V5_ADU,
+        eb_config.ALIM_DIGITAL_BOARD_TPR_ADU,
+        eb_config.ALIM_DETECTOR_BOARD_TPR_ADU,
+        eb_config.ALIM_MECHANISM_BOARD_TPR_ADU,
+        eb_config.ALIM_MOTOR_TPR_ADU,
+    )
+    # The ICD tables are sent as four 17-value groups: warning lower/upper, then alarm lower/upper.
+    words = (
+        *(bounds[0] for bounds in warning_bounds),
+        *(bounds[1] for bounds in warning_bounds),
+        *(bounds[0] for bounds in alarm_bounds),
+        *(bounds[1] for bounds in alarm_bounds),
+    )
+    if len(words) != 68:
+        raise RuntimeError(f"SET_FDIR requires 68 threshold words, got {len(words)}")
+
+    args = [0x00]
+    for word in words:
+        value = int(word)
+        if not 0 <= value <= 0xFFFF:
+            raise ValueError(f"SET_FDIR threshold must be in [0, 65535], got {value}")
+        args.extend((value >> 8, value & 0xFF))
+    return tuple(args)
+
 # endregion
 
 
@@ -198,7 +257,7 @@ def run_fft(verification: bool = True) -> None:
     ebtcs.ret(interface, 0, 0, 0, 0, 0, 0)
     ebtcs.hk_request(interface, 0)
     ebtcs.set_hk_rate(interface, 0, 1)
-    time.sleep(5)
+    ebtcs.set_fdir(interface, *_fdir_tc_args())
     if verification:
         _run_state_check(
             "STANDBY RET",
@@ -582,8 +641,8 @@ def run_fft(verification: bool = True) -> None:
         _skip_heater_check("State 6 acquisition with heaters", startup_trps)
     else:
         ebtcs.set_heater_configs(interface, 0x00, 0x08A3, 0x0881, 0x08A3, 0x0881)
-        ebtcs.en_mech_heater(interface, 0x1)
-        ebtcs.en_det_heater(interface, 0x1)
+    ebtcs.en_mech_heater(interface, 0x1)
+    ebtcs.en_det_heater(interface, 0x1)
     ebtcs.set_acq_configs(
         interface,
         0x01,

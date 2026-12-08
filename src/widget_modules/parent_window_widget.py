@@ -32,6 +32,7 @@ from widget_modules import (
     menu_widget,
     metrics_card_widget,
     monitoring_limits,
+    motor_stage_widget,
     packet_list_widget,
     packet_viewer_widget,
     plot_widget,
@@ -500,6 +501,9 @@ def build_ui(
                         enabled_switch="enabled",
                         replay_channel_by_mode={"OB": ["CH4"], "EB": ["CH4"]},
                     )
+
+                    motor_stage_indicator = motor_stage_widget.create_motor_stage_indicator()
+                    state["motor_stage_indicator"] = motor_stage_indicator
 
                 bind_ob_master_toggle_cards(
                     ch1_card,

@@ -35,6 +35,7 @@ from core_modules import eb_config, egse_config, ob_config, tmstruct
 from core_modules.eb_config import HEATER_INCLUSIVE_STATES, MODEL_CONSUMPTION
 
 from widget_modules import monitoring_limits
+from utility_modules import cad_viewer_status, cad_viewer_launcher
 
 info_log = logging.getLogger("info_log")
 
@@ -165,7 +166,7 @@ _OB_SCI_CAPTURE_CLOSE_REQUESTED_AT = 0.0
 _OB_SCI_CAPTURE_QUIET_PERIOD_S = 1.0
 _OB_SCI_STITCHED_SCANS: list[Any] = []
 _SCRIPT_PSU_MA_WINDOW_SAMPLES = 5
-_SCI_ACQ_TRIGGER_S = 150.0
+_SCI_ACQ_TRIGGER_S = 120.0
 _SCI_CONSUMPTION_CHECK_DURATION_S = 5.0
 _SCI_CONSUMPTION_PER_SAMPLE_TIMEOUT_S = 0.25
 _SCI_CONSUMPTION_MIN_SAMPLES = 25
@@ -1631,6 +1632,7 @@ def windowed_consumption_check(
     min_samples: int = _SCI_CONSUMPTION_MIN_SAMPLES,
     require_motor_moving: bool = False,
     moving_fraction_required: float = _SCI_CONSUMPTION_MOVING_MIN_FRACTION,
+    require_operating_state: int | None = None,
 ) -> float | None:
     """Run a repeatable PSU consumption check over a short time window.
 
@@ -1653,6 +1655,12 @@ def windowed_consumption_check(
         sample = get_smoothed_latest_psu(_SCRIPT_PSU_MA_WINDOW_SAMPLES)
         if not isinstance(sample, dict):
             continue
+
+        if require_operating_state is not None:
+            hk_now = get_latest_hk()
+            if hk_now is None or getattr(hk_now, "CURRENT_OPERATING_STATE", None) != require_operating_state:
+                continue
+
         measured_current_ma = float(sample.get("PSU_EB_I") or 0.0) * 1000.0
         measured_voltage_v = _psu_channel_4_voltage(fresh)
         if measured_voltage_v is None:
@@ -2060,7 +2068,7 @@ def perform_acq_check_sync(
         acq_timeout_s: override the computed timeout (seconds).
         acq_sample_time_ms: ACQ_SAMPLE_TIME field from SET_ACQ_CONFIGS, in ms.
             Used to compute effective spacing; values below 250 are clamped to 250.
-        check_state6: run the t+150s State 6 power consumption check.
+        check_state6: run the t+120s State 6 power consumption check.
         readings: optional output for the measured State 6 and completion readings.
         errors_out: optional output for State 6 power-check errors.
 
@@ -2089,7 +2097,8 @@ def perform_acq_check_sync(
             acq_timeout_s = 300
     _ACQ_STATE = 0x08
     start_time = time.monotonic()
-    _acq_150s_checked = not check_state6
+    acq_start_time: float | None = None
+    acq_state6_checked = not check_state6
     received_start = eb_packet_utility.get_sci_received_count()
     sent_start: int | None = None
     progress = ProgressNotifier(f"Acquisition wait: 0s / {acq_timeout_s:.0f}s")
@@ -2108,6 +2117,7 @@ def perform_acq_check_sync(
             raise TimeoutError("Timeout waiting for acquisition to start.")
         latest_hk = get_latest_hk()
         if latest_hk is not None and getattr(latest_hk, "CURRENT_OPERATING_STATE", None) == _ACQ_STATE:
+            acq_start_time = time.monotonic()
             sci_count = getattr(latest_hk, "SCIENCE_PACKETS_SENT", 0)
             sent_start = int(sci_count or 0)
             info_log.info(
@@ -2136,17 +2146,21 @@ def perform_acq_check_sync(
             time.sleep(1)
             continue
 
-        # One-shot PSU current check at t+150s from ACQ sequence start.
-        # This aligns with the SCI flow timing where cooldown/homing/dark/start-move
-        # typically occupy most of the first ~150 s before science data collection.
-        if not _acq_150s_checked and time.monotonic() - start_time >= _SCI_ACQ_TRIGGER_S:
-            _acq_150s_checked = True
+        cos = getattr(latest_hk, "CURRENT_OPERATING_STATE", None)
+        if (
+            not acq_state6_checked
+            and cos == _ACQ_STATE
+            and acq_start_time is not None
+            and time.monotonic() - acq_start_time >= _SCI_ACQ_TRIGGER_S
+        ):
+            acq_state6_checked = True
             try:
                 errors: list[str] = []
                 ch4_current_ma = windowed_consumption_check(
                     ["State6"],
                     errors,
                     latest_hk,
+                    require_operating_state=_ACQ_STATE,
                 )
                 thrm = getattr(latest_hk, "THRM_STATUS", None)
                 _record_state_check_report(readings, errors_out, errors, latest_hk, ch4_current_ma)
@@ -2154,13 +2168,13 @@ def perform_acq_check_sync(
                     count = len(errors)
                     numbered = [f"{i + 1}. {err.strip()}" for i, err in enumerate(errors)]
                     info_log.warning(
-                        "SCI ACQ t+150s check \u2014 %d error%s: %s",
+                        "SCI ACQ t+120s check \u2014 %d error%s: %s",
                         count,
                         "s" if count != 1 else "",
                         "; ".join(numbered),
                     )
                     notify_negative(
-                        f"SCI ACQ t+150s check failed ({count} error{'s' if count != 1 else ''}):\n"
+                        f"SCI ACQ t+120s check failed ({count} error{'s' if count != 1 else ''}):\n"
                         + "\n".join(numbered)
                     )
                 else:
@@ -2173,9 +2187,9 @@ def perform_acq_check_sync(
                     info_log.info(msg)
                     notify_positive(msg)
             except Exception as exc:
-                info_log.warning("Acquisition t+150s PSU current check failed: %s", exc)
+                info_log.warning("Acquisition t+120s PSU current check failed: %s", exc)
                 if errors_out is not None:
-                    errors_out.append(f"Acquisition t+150s PSU current check failed: {exc}")
+                    errors_out.append(f"Acquisition t+120s PSU current check failed: {exc}")
 
         cos = getattr(latest_hk, "CURRENT_OPERATING_STATE", None)
         if cos != _ACQ_STATE:
@@ -2195,7 +2209,7 @@ def perform_acq_check_sync(
             if readings is not None:
                 readings["Completion operating state"] = cos
                 readings["SCIENCE_PACKETS_SENT"] = sci_count_end
-                readings["State 6 power check"] = "Performed" if check_state6 and _acq_150s_checked else "Not performed"
+                readings["State 6 power check"] = "Performed" if check_state6 and acq_state6_checked else "Not performed"
             _warn_if_sci_packets_missing(sent_start, sci_count_end, received_start)
             # Do not consume from egse_config.sci_queue here: the telemetry poll loop
             # owns draining it into the packet viewer/state, and stealing a
@@ -4071,6 +4085,10 @@ def create_poll_tm(
 
             eb_metrics_card.update_from_packet(hk)
             ob_metrics_card.update_from_packet(hk)
+            motor_stage_indicator = state.get("motor_stage_indicator")
+            if motor_stage_indicator is not None:
+                motor_stage_indicator.update_from_packet(hk)
+            cad_viewer_launcher.publish_snapshot(cad_viewer_status.build_cad_viewer_snapshot(hk, mode))
             update_hk_alarm_lights(state, hk, logger)
 
             # MMS runs continuously while in EB mode and latches on first trigger.

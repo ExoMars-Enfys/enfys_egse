@@ -138,6 +138,14 @@ script. Manual commands (including Send SAFE TC), PSU controls and shutdown rema
 available while the script is paused. Sending a manual command does not resume
 the script; use Resume to continue or Abort to stop it.
 
+## Isolated Motor Stage CAD Preview
+
+Select **Motor Stage CAD Preview** from the EGSE menu to open a separate local
+preview application. It runs in its own Python process and currently provides a
+simulated position slider; it does not connect to EGSE telemetry or send hardware
+commands. The 3D viewport is a placeholder until a CAD model is supplied and its
+format and motion axes can be checked.
+
 ## Standalone Plot All executable
 
 Plot All can be built and distributed independently of the full EGSE. On Windows,

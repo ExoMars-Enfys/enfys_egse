@@ -1,7 +1,7 @@
 """EB test configuration."""
 
 # EB heater enable cutoff: +40 C represented as a 12-bit TRP ADU.
-HEATER_ENABLE_MAX_TRP_ADU = 2047 #2047 for 0oC 2160 for 30oC
+HEATER_ENABLE_MAX_TRP_ADU = 2160 #2047 for 0oC 2160 for 30oC
 # TEC current configuration used by FFT and power-state verification.
 # Change these values together when a different TEC clamp is required.
 TEC_CURRENT_SETPOINT_ADU = 3550  # Commanded SET_TEC_CURRENT value (0x0E66)
@@ -97,14 +97,14 @@ MODEL_CONSUMPTION = {
         "TEC65": 140,  #! need to probably check and update
     },
     "PFM": {
-        "State1": 84,   # 95 - EMC | 84 - FFT
+        "State1": 83,   # 95 - EMC | 84 - FFT
         "Standby": 103, # 117 - EMC | 103 - FFT
-        "State2": 163,  # 175 - EMC | 163 - FFT
+        "State2": 165,  # 175 - EMC | 163 - FFT
         "State3": 180,  # 190 - EMC | 180 - FFT
-        "State4": 310,  # 325 - EMC | 310 - FFT
+        "State4": 300,  # 325 - EMC | 310 - FFT
         "State5": 245,  # 255 - EMC | 230 - FFT
-        "State6": 210,  #Pretty much same
-        "State7": 360,  # 380 - EMC | 360 - FFT
+        "State6": 200,  #Pretty much same
+        "State7": 365,  # 380 - EMC | 360 - FFT
         "Mech": 4,
         "Det": 10,
         "DetHTR": 19,
@@ -166,14 +166,14 @@ PSU_MODEL_CONSUMPTION_BY_VOLTAGE_MA = {
             "State7": 356.22,
         },
         "FM": {
-            "State1": 84,   # 95 - EMC | 84 - FFT
+            "State1": 83,   # 95 - EMC | 84 - FFT
             "Standby": 103, # 117 - EMC | 103 - FFT
-            "State2": 163,  # 175 - EMC | 163 - FFT
+            "State2": 165,  # 175 - EMC | 163 - FFT
             "State3": 180,  # 190 - EMC | 180 - FFT
-            "State4": 310,  # 325 - EMC | 310 - FFT
+            "State4": 300,  # 325 - EMC | 310 - FFT
             "State5": 245,  # 255 - EMC | 230 - FFT
-            "State6": 210,  #Pretty much same
-            "State7": 360,  # 380 - EMC | 360 - FFT
+            "State6": 200,  #Pretty much same
+            "State7": 365,  # 380 - EMC | 360 - FFT
             "Mech": 4,
             "Det": 10,
             "DetHTR": 19,
@@ -279,13 +279,13 @@ WLIM_MECHANISM_BOARD_TPR_ADU = (1849, 2212)
 ALIM_MECHANISM_BOARD_TPR_ADU = (1825, 2229)
 
 WLIM_MOTOR_TPR = (-45, 45)
-ALIM_MOTOR_TPR = (-50, 55)
+ALIM_MOTOR_TPR = (-50, 58)
 WLIM_MOTOR_TPR_ADU = (1849, 2212)
-ALIM_MOTOR_TPR_ADU = (1825, 2245)
+ALIM_MOTOR_TPR_ADU = (1825, 2255)
 
 # Qualification-time OB TRP bounds used by background checks.
 LIM_DIGITAL_BOARD_TPR_ADU = (1823, 2229)
 LIM_DETECTOR_BOARD_TPR_ADU = (1823, 2229)
 LIM_MECHANISM_BOARD_TPR_ADU = (1823, 2229)
-LIM_MOTOR_TPR_ADU = (1823, 2245)
+LIM_MOTOR_TPR_ADU = (1823, 2255)
 
