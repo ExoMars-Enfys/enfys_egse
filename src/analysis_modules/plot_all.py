@@ -2248,19 +2248,23 @@ def _draw_all_axes(
             if not _has_param(group, key):
                 continue
             values = np.asarray(channel_map[key], dtype=float)
-            for segment_number, segment_indices in enumerate(segments):
+            color = None
+            for segment_indices in segments:
                 x_values = all_x_values[segment_indices]
                 segment_values = values[segment_indices]
                 if len(x_values) == 0:
                     continue
-                ax.scatter(
+                scatter = ax.scatter(
                     x_values,
                     segment_values,
                     s=2,
-                    label=label if segment_number == 0 else None,
+                    color=color,
+                    label=label if color is None else None,
                     alpha=0.6,
                 )
-                ax.plot(x_values, segment_values, linewidth=0.3, alpha=0.4)
+                if color is None:
+                    color = scatter.get_facecolor()[0]
+                ax.plot(x_values, segment_values, color=color, linewidth=0.3, alpha=0.4)
             if segments:
                 plotted += 1
         if plotted == 0:

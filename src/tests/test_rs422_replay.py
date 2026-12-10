@@ -36,6 +36,36 @@ def test_rs422_replay_queues_due_packets_and_restores_live_polling(tmp_path, mon
     assert state["log_search"]["enabled"] is True
 
 
+def test_rs422_replay_pauses_when_a_bounded_queue_is_full(tmp_path, monkeypatch) -> None:
+    start_time = datetime(2026, 10, 20, 15, 51, 43)
+    records = [
+        RS422ReplayRecord(start_time, "hk", "first", ("log", 1)),
+        RS422ReplayRecord(start_time, "hk", "second", ("log", 2)),
+    ]
+    egse_config = SimpleNamespace(
+        hk_queue=Queue(maxsize=1),
+        eb_post_queue=Queue(maxsize=1),
+        sci_queue=Queue(maxsize=1),
+    )
+    state = {"log_search": {"enabled": True}}
+    monkeypatch.setattr(urc.time, "monotonic", lambda: 100.0)
+    urc.start_rs422_replay(state, egse_config, records, speed=100.0, source_path=tmp_path / "recording.log")
+
+    urc.advance_rs422_replay(state, egse_config, now=100.0)
+
+    assert egse_config.hk_queue.get_nowait() == "first"
+    assert state["rs422_replay"]["index"] == 1
+    assert state["rs422_replay"]["enabled"] is True
+
+    urc.advance_rs422_replay(state, egse_config, now=100.0)
+
+    assert egse_config.hk_queue.get_nowait() == "second"
+    assert state["rs422_replay"]["index"] == 2
+    urc.advance_rs422_replay(state, egse_config, now=100.0)
+    assert state["rs422_replay"]["enabled"] is False
+    assert state["rs422_replay"]["status"] == "Complete (2 packets)"
+
+
 def test_stopping_rs422_replay_discards_pending_packets(tmp_path) -> None:
     records = [RS422ReplayRecord(datetime(2026, 10, 20), "hk", "hk", ("log", 1))]
     egse_config = SimpleNamespace(hk_queue=Queue(), eb_post_queue=Queue(), sci_queue=Queue())

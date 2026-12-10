@@ -11,7 +11,7 @@ import threading
 from types import SimpleNamespace
 import time
 from typing import Any, Callable
-from queue import Empty
+from queue import Empty, Full
 import logging
 import asyncio
 from nicegui import app as _nicegui_app
@@ -3939,7 +3939,7 @@ def _eb_sci_packet_identity(packet: Any) -> tuple[Any, ...]:
 
 
 def advance_rs422_replay(state: dict[str, Any], egse_config: Any, *, now: float | None = None) -> None:
-    """Queue packets whose recorded timestamps have elapsed at the selected speed."""
+    """Queue due packets without blocking when downstream queues are full."""
     replay = state.get("rs422_replay", {})
     if not replay.get("enabled"):
         return
@@ -3948,12 +3948,18 @@ def advance_rs422_replay(state: dict[str, Any], egse_config: Any, *, now: float 
     playback_time = replay["first_timestamp"] + timedelta(seconds=elapsed)
     while replay["index"] < len(records) and records[replay["index"]].timestamp <= playback_time:
         record = records[replay["index"]]
+        packet_queue = None
         if record.kind == "hk":
-            egse_config.hk_queue.put(record.packet)
+            packet_queue = egse_config.hk_queue
         elif record.kind == "post":
-            egse_config.eb_post_queue.put(record.packet)
+            packet_queue = egse_config.eb_post_queue
         elif record.kind == "sci":
-            egse_config.sci_queue.put(record.packet)
+            packet_queue = egse_config.sci_queue
+        if packet_queue is not None:
+            try:
+                packet_queue.put_nowait(record.packet)
+            except Full:
+                break
         replay["index"] += 1
     replay["status"] = (
         f"Playing {replay['index']}/{len(records)} at {replay['speed']:g}x"

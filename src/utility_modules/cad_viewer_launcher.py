@@ -13,10 +13,13 @@ import urllib.request
 from pathlib import Path
 
 _HOST = "127.0.0.1"
-_PORT = 8766
+_BASE_PORT = 8766
+_PORT = _BASE_PORT
+_SERVICE = "enfys-cad-viewer"
+_HEALTH_PAYLOAD = {"service": _SERVICE, "embedded_view": True}
 _URL = f"http://{_HOST}:{_PORT}"
-_HEALTH_URL = f"{_URL}/health"
 _STARTUP_TIMEOUT_S = 10.0
+_PORT_SEARCH_LIMIT = 10
 _logger = logging.getLogger("info_log")
 _process: subprocess.Popen | None = None
 _lock = threading.Lock()
@@ -28,22 +31,51 @@ def _wait_until_ready(process: subprocess.Popen) -> None:
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"CAD preview process exited during startup (code {process.returncode})")
-        try:
-            with urllib.request.urlopen(_HEALTH_URL, timeout=0.3) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except (OSError, urllib.error.URLError, json.JSONDecodeError):
-            time.sleep(0.1)
-            continue
-        if payload == {"service": "enfys-cad-viewer"}:
+        if _viewer_is_ready():
             return
-        raise RuntimeError(f"Port {_PORT} is occupied by a different service")
+        time.sleep(0.1)
     raise TimeoutError("Timed out waiting for the CAD preview to start")
+
+
+def _viewer_is_ready() -> bool:
+    return _get_viewer_health(_PORT) == _HEALTH_PAYLOAD
+
+
+def _get_viewer_health(port: int) -> dict[str, object] | None:
+    try:
+        health_url = f"http://{_HOST}:{port}/health"
+        with urllib.request.urlopen(health_url, timeout=0.3) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (OSError, urllib.error.URLError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict) or payload.get("service") != _SERVICE:
+        raise RuntimeError(f"Port {port} is occupied by a different service")
+    return payload
+
+
+def _set_port(port: int) -> None:
+    global _PORT, _URL
+    _PORT = port
+    _URL = f"http://{_HOST}:{_PORT}"
 
 
 def start_viewer() -> str:
     global _process
     with _lock:
-        if _process is None or _process.poll() is not None:
+        if _process is not None and _process.poll() is None:
+            process = _process
+        else:
+            _process = None
+            for port in range(_BASE_PORT, _BASE_PORT + _PORT_SEARCH_LIMIT):
+                payload = _get_viewer_health(port)
+                if payload == _HEALTH_PAYLOAD:
+                    _set_port(port)
+                    return _URL
+                if payload is None:
+                    _set_port(port)
+                    break
+            else:
+                raise RuntimeError("No available port found for the isolated CAD viewer")
             viewer_script = Path(__file__).resolve().parents[1] / "cad_viewer_app.py"
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             _process = subprocess.Popen(
@@ -51,7 +83,7 @@ def start_viewer() -> str:
                 cwd=str(viewer_script.parent),
                 creationflags=creationflags,
             )
-        process = _process
+            process = _process
         try:
             _wait_until_ready(process)
         except (RuntimeError, TimeoutError):
@@ -69,8 +101,6 @@ def publish_snapshot(snapshot: dict[str, object]) -> None:
     if not _lock.acquire(blocking=False):
         return
     try:
-        if _process is None or _process.poll() is not None:
-            return
         try:
             payload = json.dumps(snapshot, allow_nan=False, separators=(",", ":")).encode("utf-8")
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:

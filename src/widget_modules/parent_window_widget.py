@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 # Added packages
-from nicegui import app, ui
+from nicegui import app, run, ui
 
 import widget_modules.ui_runtime_controller as ui_runtime_controller
 
@@ -17,6 +17,7 @@ from core_modules import egse_config
 # utilities
 from utility_modules import (
     app_theme,
+    cad_viewer_launcher,
     eb_interface,
 )
 from utility_modules.cyclic_hk import CyclicHKController
@@ -504,6 +505,26 @@ def build_ui(
 
                     motor_stage_indicator = motor_stage_widget.create_motor_stage_indicator()
                     state["motor_stage_indicator"] = motor_stage_indicator
+
+                    with ui.element("div").classes("w-full").style(
+                        "aspect-ratio: 9 / 5; min-height:300px; max-height:400px; overflow:hidden; "
+                        "border:1px solid rgba(255,255,255,.18); border-radius:8px;"
+                    ):
+                        cad_viewer_frame = ui.element("iframe").props(
+                            'title="Enfys CAD telemetry view" loading="lazy"'
+                        ).style("display:block; width:100%; height:100%; border:0;")
+                    cad_viewer_error = ui.label("").classes("text-caption text-negative")
+
+                    async def load_embedded_cad_viewer() -> None:
+                        try:
+                            viewer_url = await run.io_bound(cad_viewer_launcher.start_viewer)
+                        except Exception:
+                            logger.exception("Could not start the embedded CAD viewer")
+                            cad_viewer_error.set_text("CAD viewer unavailable")
+                            return
+                        cad_viewer_frame.props(f"src={viewer_url}/embedded")
+
+                    ui.timer(0.1, load_embedded_cad_viewer, once=True)
 
                 bind_ob_master_toggle_cards(
                     ch1_card,

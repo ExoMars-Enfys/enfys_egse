@@ -372,6 +372,7 @@ def _copy_session_logs_from_dir(
     *,
     baseline_files: set[str] | None,
     logger: Any,
+    modified_after: float | None = None,
     patterns: tuple[str, ...] = ("*.log", "*.LOG"),
 ) -> int:
     """Copy logs created/updated during current EGSE session from src_dir to dst_dir."""
@@ -390,6 +391,8 @@ def _copy_session_logs_from_dir(
 
             try:
                 if baseline_files is not None and file_path.name in baseline_files:
+                    continue
+                if modified_after is not None and file_path.stat().st_mtime < modified_after:
                     continue
                 shutil.copy2(file_path, dst_dir / file_path.name)
                 copied += 1
@@ -418,6 +421,7 @@ def sync_egse_session_logs(logger: Any) -> None:
         session_dir / "RS422if_log",
         baseline_files=_session_existing_rs422_logs,
         logger=logger,
+        modified_after=_egse_session_started_at,
     )
 
     if copied_cmdtool or copied_rs422:

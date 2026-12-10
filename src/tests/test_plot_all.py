@@ -127,19 +127,29 @@ def test_sci_legends_include_each_selected_channel():
         mwir_low=[40, 41],
         mwir_med=[50, 51],
         mwir_high=[60, 61],
-        packet_boundaries=[(0, 1, 1, timestamp, 1)],
+        packet_boundaries=[
+            (0, 0, 1, timestamp, 1),
+            (1, 1, 2, timestamp + timedelta(seconds=1), 1),
+        ],
     )
 
-    assert [text.get_text() for text in axes[5].get_legend().get_texts()] == [
-        "SWIR_LOW",
-        "SWIR_MED",
-        "SWIR_HIGH",
-    ]
-    assert [text.get_text() for text in axes[6].get_legend().get_texts()] == [
-        "MWIR_LOW",
-        "MWIR_MED",
-        "MWIR_HIGH",
-    ]
+    for ax, labels in (
+        (axes[5], ["SWIR_LOW", "SWIR_MED", "SWIR_HIGH"]),
+        (axes[6], ["MWIR_LOW", "MWIR_MED", "MWIR_HIGH"]),
+    ):
+        assert [text.get_text() for text in ax.get_legend().get_texts()] == labels
+        collections_by_channel = [ax.collections[index:index + 2] for index in range(0, 6, 2)]
+        colors_by_channel = [
+            [tuple(collection.get_facecolor()[0]) for collection in collections]
+            for collections in collections_by_channel
+        ]
+        assert all(colors[0] == colors[1] for colors in colors_by_channel)
+        assert len({colors[0] for colors in colors_by_channel}) == 3
+
+        line_colors = [tuple(line.get_color()) for line in ax.lines]
+        assert line_colors[0] == line_colors[1]
+        assert line_colors[2] == line_colors[3]
+        assert line_colors[4] == line_colors[5]
 
 
 def test_discover_rs422_logs_recursively_expands_folders_and_deduplicates(tmp_path):
