@@ -299,8 +299,6 @@ def build_ui(
                         menu_controller = menu_widget.create_menu(
                             state,
                             set_mode_fn=set_mode,
-                            set_psu_log_path_fn=set_psu_log_path,
-                            get_psu_sample_count_fn=app.state.get_psu_replay_sample_count,
                         )
                         menu_controller.button.props("flat dense no-caps")
                         menu_controller.button.classes("rounded-md p-0 min-w-0")

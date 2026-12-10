@@ -152,6 +152,59 @@ def test_sci_legends_include_each_selected_channel():
         assert line_colors[4] == line_colors[5]
 
 
+def test_psu_plots_include_samples_outside_housekeeping_range():
+    start = datetime(2026, 9, 24, 10, 0, 0)
+    times = [start + timedelta(seconds=offset) for offset in (-10, 0, 10, 20)]
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    axes = figure.subplots(7, 1, sharex=True)
+
+    _draw_all_axes(
+        *axes,
+        fig=figure,
+        hk_timestamps=times[1:3],
+        temp_data={"OB_DIGITAL": [1, 2]},
+        sci_temp_data={},
+        volt_data={},
+        gaps=[],
+        temp_jumps={},
+        volt_jumps={},
+        sci_datetimes=[],
+        sci_abs_steps=[],
+        sci_sample_modes=[],
+        swir_low=[],
+        swir_med=[],
+        swir_high=[],
+        mwir_low=[],
+        mwir_med=[],
+        mwir_high=[],
+        packet_boundaries=[],
+        psu_data={
+            "CH3": {"times": times, "i": [0.01, 0.02, 0.03, 0.04]},
+            "CH4": {"times": times, "i": [0.05, 0.06, 0.07, 0.08]},
+        },
+        replay_overlay={
+            "show_psu_ma": True,
+            "psu_ma_series": (times, [90, 60, 70, 100]),
+        },
+    )
+    figure.canvas.draw()
+
+    for ax, expected_values in (
+        (axes[3], [[10, 20, 30, 40]]),
+        (axes[4], [[50, 60, 70, 80], [90, 60, 70, 100]]),
+    ):
+        for line, values in zip(ax.lines, expected_values, strict=True):
+            assert list(line.get_xdata()) == times
+            assert list(line.get_ydata()) == pytest.approx(values)
+        x_min, x_max = ax.get_xlim()
+        y_min, y_max = ax.get_ylim()
+        assert x_min <= mdates.date2num(times[0])
+        assert x_max >= mdates.date2num(times[-1])
+        assert y_min <= min(map(min, expected_values))
+        assert y_max >= max(map(max, expected_values))
+
+
 def test_discover_rs422_logs_recursively_expands_folders_and_deduplicates(tmp_path):
     root = tmp_path / "test_logs"
     nested = root / "session_a" / "subfolder"

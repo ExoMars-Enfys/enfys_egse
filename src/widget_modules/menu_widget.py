@@ -6,7 +6,6 @@ import inspect
 import os
 import threading
 from dataclasses import dataclass
-from datetime import datetime
 from importlib import import_module, reload
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,7 @@ from nicegui import app, run, ui
 # Local modules
 from core_modules import egse_config
 from core_modules import ob_config
-from utility_modules import cad_viewer_launcher, eb_interface, eb_packet_utility, ebtcs
+from utility_modules import eb_interface, eb_packet_utility, ebtcs
 from utility_modules.desktop_launcher import destroy_desktop_window
 from widget_modules import file_dialog_window_widget, ui_runtime_controller
 
@@ -144,10 +143,8 @@ def create_menu(
     state: dict[str, Any],
     *,
     set_mode_fn: Any | None = None,
-    set_psu_log_path_fn: Any | None = None,
-    get_psu_sample_count_fn: Any | None = None,
 ) -> MenuController:
-    """Creates the menu for the application. The menu contains buttons to start/stop EB EGSE tools, select a log file, and take a log snapshot."""
+    """Create the application menu and its runtime controls."""
     menu_state = {"open": False}
     state.setdefault("egse_tools_started", bool(getattr(app.state.eb_interface, "egse_started", False)))
     with ui.element("div").classes("relative inline-block"):
@@ -318,133 +315,114 @@ def create_menu(
                 if not hasattr(app.state, "current_model"):
                     app.state.current_model = state["model"]
 
-                # --- Unified two-column button layout ---
-                with ui.row().classes("gap-2 w-full no-wrap") as eb_only_buttons_row:
-                    with ui.column().classes("gap-2 w-full"):
-                        ui.button(
-                            "Start",
-                            on_click=lambda: _start_egse_tools(state, None),
-                        ).classes("w-full whitespace-nowrap rounded-full")
+                with ui.column().classes("gap-2 w-full") as eb_only_buttons_row:
+                    ui.button(
+                        "Start EB Tools",
+                        on_click=lambda: _start_egse_tools(state, None),
+                    ).classes("w-full whitespace-nowrap rounded-full")
+                    with ui.row().classes("gap-2 w-full no-wrap"):
                         ui.button(
                             "Log",
                             on_click=lambda: _select_rs422_log_async(state),
-                        ).classes("w-full whitespace-nowrap rounded-full")
-                        ui.button(
-                            "TXT Script",
-                            on_click=lambda: _run_txt_script(state),
-                        ).classes("w-full whitespace-nowrap rounded-full")
-                    with ui.column().classes("gap-2 w-full"):
-                        ui.button(
-                            "Stop",
-                            on_click=lambda: _stop_egse_tools(state, None),
-                        ).classes("w-full whitespace-nowrap rounded-full")
-                        ui.button(
-                            "PSU Log",
-                            on_click=lambda: _select_psu_log(
-                                state,
-                                set_psu_log_path_fn=set_psu_log_path_fn,
-                                get_psu_sample_count_fn=get_psu_sample_count_fn,
-                            ),
-                        ).classes("w-full whitespace-nowrap rounded-full")
+                        ).classes("flex-1 whitespace-nowrap rounded-full")
                         ui.button(
                             "Send SAFE TC",
                             on_click=send_safe_tc,
-                        ).classes("w-full whitespace-nowrap rounded-full")
+                        ).classes("flex-1 whitespace-nowrap rounded-full")
+                    ui.button(
+                        "TXT Script",
+                        on_click=lambda: _run_txt_script(state),
+                    ).classes("w-full whitespace-nowrap rounded-full")
 
-                        rs422_replay_speed = ui.select(
-                            {1.0: "1x", 5.0: "5x", 10.0: "10x", 50.0 :"50x", 100.0: "100x"},
-                            value=10.0,
-                            label="RS422 replay speed",
-                        ).classes("w-full")
-                        state["rs422_replay_speed_select"] = rs422_replay_speed
-                        state["rs422_replay_status_label"] = ui.label("Select an RS422 log to replay").classes(
-                            "egse-metric-label"
-                        )
+                state["rs422_replay_status_label"] = ui.label("Select an RS422 log to replay").classes(
+                    "egse-metric-label"
+                )
 
-                        async def toggle_rs422_replay() -> None:
-                            replay_state = state.setdefault("rs422_replay", {})
-                            replay_button = state["rs422_replay_button"]
-                            status_label = state["rs422_replay_status_label"]
-                            if replay_state.get("enabled"):
-                                ui_runtime_controller.stop_rs422_replay(state, egse_config)
-                                replay_button.set_text("Replay RS422 log")
-                                status_label.set_text("Stopped")
-                                ui.notify("RS422 replay stopped", type="info")
-                                return
-                            if state.get("mode") != "EB":
-                                ui.notify("Switch to EB mode before replaying RS422 telemetry", type="warning")
-                                return
-                            if ui_runtime_controller.is_script_running():
-                                ui.notify("Stop the running script before replaying RS422 telemetry", type="warning")
-                                return
-                            if state.get("rs422_replay_busy"):
-                                ui.notify("RS422 replay is already loading", type="warning")
-                                return
-
-                            state["rs422_replay_busy"] = True
-                            try:
-                                selected = await run.io_bound(app.state.eb_interface.select_rs422_log, state["logger"])
-                                if not selected:
-                                    return
-                                selected_path = getattr(app.state.eb_interface, "rs422_log_path", None)
-                                if not selected_path:
-                                    raise RuntimeError("The selected RS422 log path is unavailable")
-                                source_path = Path(selected_path)
-                                records = await run.io_bound(eb_packet_utility.read_rs422_replay, source_path)
-                                speed = float(rs422_replay_speed.value)
-                                ui_runtime_controller.start_rs422_replay(
-                                    state,
-                                    egse_config,
-                                    records,
-                                    speed=speed,
-                                    source_path=source_path,
-                                )
-                                replay_button.set_text("Stop RS422 replay")
-                                status_label.set_text(f"Playing 0/{len(records)} at {speed:g}x")
-                                ui.notify(
-                                    f"Loaded {len(records)} packets from {source_path.name} at {speed:g}x",
-                                    type="positive",
-                                )
-                            except Exception as exc:
-                                state["logger"].exception("Could not start RS422 replay")
-                                ui.notify(f"Could not start RS422 replay: {exc}", type="negative")
-                            finally:
-                                state["rs422_replay_busy"] = False
-
-                        state["rs422_replay_button"] = ui.button(
-                            "Replay RS422 log", on_click=toggle_rs422_replay
-                        ).classes("w-full whitespace-nowrap rounded-full")
-
-                ui.button(
-                    "Scope Settings",
-                    on_click=_open_scope_settings_dialog,
-                ).classes("w-full whitespace-nowrap rounded-full")
-
-                async def open_cad_preview() -> None:
-                    ui.run_javascript(
-                        "window.enfysCadPreviewWindow = window.open('about:blank', 'EnfysCadPreview');"
-                    )
-                    try:
-                        viewer_url = await run.io_bound(cad_viewer_launcher.start_viewer)
-                    except Exception as exc:
-                        state["logger"].exception("Could not open the isolated CAD preview")
-                        ui.run_javascript(
-                            "if (window.enfysCadPreviewWindow && !window.enfysCadPreviewWindow.closed) "
-                            "window.enfysCadPreviewWindow.close();"
-                        )
-                        ui.notify(f"Could not open CAD preview: {exc}", type="negative")
+                async def load_rs422_replay(speed: float) -> None:
+                    if state.get("rs422_replay_busy"):
+                        ui.notify("RS422 replay is already loading", type="warning")
                         return
-                    ui.run_javascript(
-                        f"const viewerWindow = window.enfysCadPreviewWindow; "
-                        f"if (viewerWindow && !viewerWindow.closed) viewerWindow.location.href = '{viewer_url}'; "
-                        f"else window.open('{viewer_url}', 'EnfysCadPreview');"
-                    )
 
-                ui.button(
-                    "Motor Stage CAD Preview",
-                    icon="view_in_ar",
-                    on_click=open_cad_preview,
-                ).classes("w-full whitespace-nowrap rounded-full")
+                    state["rs422_replay_busy"] = True
+                    try:
+                        selected = await run.io_bound(app.state.eb_interface.select_rs422_log, state["logger"])
+                        if not selected:
+                            return
+                        selected_path = getattr(app.state.eb_interface, "rs422_log_path", None)
+                        if not selected_path:
+                            raise RuntimeError("The selected RS422 log path is unavailable")
+                        source_path = Path(selected_path)
+                        records = await run.io_bound(eb_packet_utility.read_rs422_replay, source_path)
+                        ui_runtime_controller.start_rs422_replay(
+                            state,
+                            egse_config,
+                            records,
+                            speed=speed,
+                            source_path=source_path,
+                        )
+                        state["rs422_replay_button"].set_text("Stop RS422 replay")
+                        state["rs422_replay_status_label"].set_text(f"Playing 0/{len(records)} at {speed:g}x")
+                        ui.notify(
+                            f"Loaded {len(records)} packets from {source_path.name} at {speed:g}x",
+                            type="positive",
+                        )
+                    except Exception as exc:
+                        state["logger"].exception("Could not start RS422 replay")
+                        ui.notify(f"Could not start RS422 replay: {exc}", type="negative")
+                    finally:
+                        state["rs422_replay_busy"] = False
+
+                def open_rs422_replay_speed_dialog() -> None:
+                    with ui.dialog() as speed_dialog, ui.card().classes("w-80"):
+                        ui.label("RS422 replay speed").classes("font-bold egse-title")
+                        speed_select = ui.select(
+                            {1.0: "1x", 5.0: "5x", 10.0: "10x", 50.0: "50x", 100.0: "100x"},
+                            value=10.0,
+                            label="Replay speed",
+                        ).classes("w-full")
+
+                        async def confirm_speed() -> None:
+                            selected_speed = speed_select.value
+                            if selected_speed is None:
+                                ui.notify("Select an RS422 replay speed", type="warning")
+                                return
+                            speed = float(selected_speed)
+                            speed_dialog.close()
+                            await load_rs422_replay(speed)
+
+                        with ui.row().classes("w-full justify-end gap-2"):
+                            ui.button("Cancel", on_click=speed_dialog.close).props("flat")
+                            ui.button("Continue", on_click=confirm_speed, color="primary")
+                    speed_dialog.open()
+
+                async def toggle_rs422_replay() -> None:
+                    replay_state = state.setdefault("rs422_replay", {})
+                    if replay_state.get("enabled"):
+                        ui_runtime_controller.stop_rs422_replay(state, egse_config)
+                        state["rs422_replay_button"].set_text("Replay RS422 log")
+                        state["rs422_replay_status_label"].set_text("Stopped")
+                        ui.notify("RS422 replay stopped", type="info")
+                        return
+                    if state.get("mode") != "EB":
+                        ui.notify("Switch to EB mode before replaying RS422 telemetry", type="warning")
+                        return
+                    if ui_runtime_controller.is_script_running():
+                        ui.notify("Stop the running script before replaying RS422 telemetry", type="warning")
+                        return
+                    if state.get("rs422_replay_busy"):
+                        ui.notify("RS422 replay is already loading", type="warning")
+                        return
+                    open_rs422_replay_speed_dialog()
+
+                with ui.row().classes("gap-2 w-full no-wrap"):
+                    ui.button(
+                        "Scope Settings",
+                        on_click=_open_scope_settings_dialog,
+                    ).classes("flex-1 whitespace-nowrap rounded-full")
+                    state["rs422_replay_button"] = ui.button(
+                        "Replay RS422 log", on_click=toggle_rs422_replay
+                    ).classes("flex-1 whitespace-nowrap rounded-full")
+                state["rs422_replay_status_label"].classes("w-full")
 
                 # --- Script selection and controls ---
                 script_options = sorted(_discover_eb_scripts().items())
@@ -527,9 +505,6 @@ def create_menu(
 
                 # (Removed duplicate Run Text Script button)
 
-                ui.button("Log Snapshot", on_click=lambda: _log_snapshot(state)).classes(
-                    "w-full whitespace-nowrap rounded-full w-36 h-12"
-                )
                 ui.button(
                     "Shutdown", color="negative", on_click=lambda: stop_and_shutdown(state, state["stop_event"])
                 ).classes("w-full whitespace-nowrap rounded-full w-36 h-12")
@@ -538,8 +513,16 @@ def create_menu(
         """Show EB-only tool buttons in EB mode and hide them in OB mode."""
         if str(mode).upper() == "EB":
             eb_only_buttons_row.classes(remove="hidden")
+            for key in ("rs422_replay_button", "rs422_replay_status_label"):
+                element = state.get(key)
+                if element is not None:
+                    element.classes(remove="hidden")
         else:
             eb_only_buttons_row.classes(add="hidden")
+            for key in ("rs422_replay_button", "rs422_replay_status_label"):
+                element = state.get(key)
+                if element is not None:
+                    element.classes(add="hidden")
 
     if isinstance(state.get("plot_refreshers"), list):
         state["plot_refreshers"].append(_sync_egse_tools_buttons)
@@ -619,82 +602,6 @@ def _set_hk_display_mode(state: dict[str, Any], mode: str) -> None:
             plot_controller.set_display_mode(mode_upper)
         except Exception:
             continue
-
-
-def _log_psu_snapshot(state: dict[str, Any]) -> None:
-    """Logs the current PSU readings to the info log."""
-    logger = state["logger"]
-    readings = state["last_psu_readings"]
-    status_value = readings["status"]
-    if status_value is None:
-        logger.info("PSU status: no PSU readings available yet")
-        return
-    logger.info(
-        "PSU status: STATUS=%s | ROV_HTR: V=%.2f, I=%.1f mA | EB: V=%.2f, I=%.1f mA",
-        status_value,
-        float(readings["PSU_ROV_HTR_V"]) if readings["PSU_ROV_HTR_V"] is not None else float("nan"),
-        (float(readings["PSU_ROV_HTR_I"]) * 1000) if readings["PSU_ROV_HTR_I"] is not None else float("nan"),
-        float(readings["PSU_EB_V"]) if readings["PSU_EB_V"] is not None else float("nan"),
-        (float(readings["PSU_EB_I"]) * 1000) if readings["PSU_EB_I"] is not None else float("nan"),
-    )
-
-
-def _log_snapshot(state: dict[str, Any]) -> None:
-    """Takes a snapshot of the current logs and PSU readings, and logs them to the info log."""
-    state["logger"].info('Log Snapshot at "%s"', datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-    _log_psu_snapshot(state)
-
-
-def _select_psu_log(
-    state: dict[str, Any],
-    *,
-    set_psu_log_path_fn: Any | None = None,
-    get_psu_sample_count_fn: Any | None = None,
-) -> None:
-    """Open a PSU log picker and register selected replay file in app state."""
-    logger = state["logger"]
-    try:
-        file_path = file_dialog_window_widget.select_file_dialog(
-            title="Select PSU Log",
-            filetypes=[("PSU Log Files", "*_PSU.log"), ("Log Files", "*.log"), ("All Files", "*.*")],
-        )
-    except Exception as exc:
-        logger.error("Error while selecting PSU log file: %s", exc)
-        ui.notify("Failed to open PSU log picker", color="negative")
-        return
-
-    if not file_path:
-        return
-
-    set_psu_log_path = (
-        set_psu_log_path_fn if callable(set_psu_log_path_fn) else getattr(app.state, "set_psu_log_path", None)
-    )
-    if not callable(set_psu_log_path):
-        ui.notify("PSU log setter not available", color="negative")
-        return
-
-    try:
-        if set_psu_log_path(file_path):
-            sample_count = 0
-            get_sample_count = (
-                get_psu_sample_count_fn
-                if callable(get_psu_sample_count_fn)
-                else getattr(app.state, "get_psu_replay_sample_count", None)
-            )
-            if callable(get_sample_count):
-                try:
-                    raw_count = get_sample_count()
-                    if isinstance(raw_count, (int, float, str)):
-                        sample_count = int(raw_count)
-                except Exception:
-                    sample_count = 0
-            message = f"PSU log selected ({sample_count} samples)" if sample_count > 0 else "PSU log selected"
-            ui.notify(message)
-        else:
-            ui.notify("No valid PSU samples found in selected log", color="negative")
-    except Exception as exc:
-        logger.error("Error while loading PSU replay log '%s': %s", file_path, exc)
-        ui.notify("Failed to load PSU log", color="negative")
 
 
 def _open_scope_settings_dialog() -> None:
