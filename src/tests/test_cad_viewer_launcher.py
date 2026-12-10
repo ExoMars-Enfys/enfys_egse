@@ -68,3 +68,24 @@ def test_publish_snapshot_sends_when_viewer_process_is_untracked(monkeypatch) ->
     cad_viewer_launcher.publish_snapshot({"mode": "EB"})
 
     assert sent_packets == [(b'{"mode":"EB"}', ("127.0.0.1", 8766))]
+
+
+def test_publish_alert_state_sends_a_partial_alert_update(monkeypatch) -> None:
+    sent_packets = []
+
+    class FakeSocket:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def sendto(self, payload, address):
+            sent_packets.append((payload, address))
+
+    monkeypatch.setattr(cad_viewer_launcher, "_PORT", 8766)
+    monkeypatch.setattr(cad_viewer_launcher.socket, "socket", lambda *_args: FakeSocket())
+
+    cad_viewer_launcher.publish_alert_state(alert_until=123.5, mms_triggered=True)
+
+    assert sent_packets == [(b'{"alert_until":123.5,"mms_triggered":true}', ("127.0.0.1", 8766))]

@@ -96,7 +96,7 @@ def start_viewer() -> str:
     return _URL
 
 
-def publish_snapshot(snapshot: dict[str, object]) -> None:
+def _publish_payload(snapshot: dict[str, object]) -> None:
     global _publish_error_logged
     if not _lock.acquire(blocking=False):
         return
@@ -113,6 +113,20 @@ def publish_snapshot(snapshot: dict[str, object]) -> None:
             _publish_error_logged = False
     finally:
         _lock.release()
+
+
+def publish_snapshot(snapshot: dict[str, object]) -> None:
+    _publish_payload(snapshot)
+
+
+def publish_alert_state(*, alert_until: float | None = None, mms_triggered: bool | None = None) -> None:
+    alert_state: dict[str, object] = {}
+    if alert_until is not None:
+        alert_state["alert_until"] = alert_until
+    if mms_triggered is not None:
+        alert_state["mms_triggered"] = mms_triggered
+    if alert_state:
+        _publish_payload(alert_state)
 
 
 def stop_viewer() -> None:

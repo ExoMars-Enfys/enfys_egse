@@ -1,7 +1,11 @@
+import json
+import threading
 from types import SimpleNamespace
 
 import pytest
 
+from cad_viewer_app import _receive_snapshots
+import cad_viewer_app
 from utility_modules.cad_viewer_status import build_cad_viewer_snapshot, classify_fdir_temperature
 
 
@@ -62,3 +66,27 @@ def test_builds_eb_snapshot_from_embedded_ob_fields_and_acquisition_state():
     assert snapshot["systems"]["digital"]["temperature_c"] == pytest.approx(
         snapshot["systems"]["detector"]["temperature_c"]
     )
+
+
+def test_receiver_merges_alert_updates_without_dropping_telemetry(monkeypatch):
+    stop_event = threading.Event()
+    initial_snapshot = {"mode": "EB", "systems": {"motor": {"powered": True}}}
+
+    class FakeReceiver:
+        def settimeout(self, _timeout):
+            pass
+
+        def recvfrom(self, _size):
+            stop_event.set()
+            return json.dumps({"mms_triggered": True}).encode(), ("127.0.0.1", 8766)
+
+    monkeypatch.setattr(cad_viewer_app, "_receiver_stop", stop_event)
+    monkeypatch.setattr(cad_viewer_app, "_latest_snapshot", initial_snapshot)
+
+    _receive_snapshots(FakeReceiver())
+
+    assert cad_viewer_app._read_latest_snapshot() == {
+        "mode": "EB",
+        "systems": {"motor": {"powered": True}},
+        "mms_triggered": True,
+    }

@@ -44,6 +44,7 @@ info_log = logging.getLogger("info_log")
 _FORCE_PAUSE_EVENT = threading.Event()
 _FORCE_PAUSE_DIALOGS: dict[str, Any] = {}
 _PAUSE_BANNER_DIALOGS: dict[str, Any] = {}
+_CAD_WARNING_UNTIL = 0.0
 
 
 def _psu_channel_4_voltage(sample: dict[str, Any] | None) -> float | None:
@@ -608,6 +609,7 @@ def _reset_ob_psu_protection_actions(state: dict[str, Any]) -> None:
     if isinstance(mms_cfg, dict):
         mms_cfg["latched"] = False
         mms_cfg["in_progress"] = False
+        cad_viewer_launcher.publish_alert_state(mms_triggered=False)
 
 
 def simulate_ob_fdir(state: dict[str, Any], hk: Any, logger: Any = None) -> list[str]:
@@ -828,6 +830,8 @@ def notify(msg: str, color: str = "primary") -> None:
     thread.  This mirrors what ``ui.notify`` does internally but is safe to
     call from background threads (e.g. scripts running via ``run.io_bound``).
     """
+    if color == "negative":
+        _flash_cad_warning()
     loop = _nicegui_core.loop
     if loop is None or not loop.is_running():
         info_log.info("[notify] %s", msg)
@@ -842,6 +846,12 @@ def notify(msg: str, color: str = "primary") -> None:
                 info_log.debug("notify: failed for client %s: %s", client.id, exc)
 
     loop.call_soon_threadsafe(_enqueue)
+
+
+def _flash_cad_warning() -> None:
+    global _CAD_WARNING_UNTIL
+    _CAD_WARNING_UNTIL = max(_CAD_WARNING_UNTIL, time.time() + 5.0)
+    cad_viewer_launcher.publish_alert_state(alert_until=_CAD_WARNING_UNTIL)
 
 
 def notify_negative(msg) -> None:
@@ -1106,15 +1116,19 @@ def _render_message_lines(
     message: str, numbered_severity: str | None = None, default_severity: str | None = None
 ) -> None:
     """Render a popup message line by line, colouring pass/warning/error lines green/yellow/red."""
+    has_error = False
     for line in str(message).splitlines() or [""]:
         severity = next((name for name, pattern in _LINE_SEVERITY_PATTERNS if pattern.search(line)), None)
         if severity is None and numbered_severity and _NUMBERED_LINE.match(line):
             severity = numbered_severity
         severity = severity or (default_severity if line.strip() else None)
+        has_error = has_error or severity == "negative"
         classes = "egse-text whitespace-pre-wrap"
         if severity:
             classes += f" text-{severity}"
         ui.label(line or "\u00a0").classes(classes)
+    if has_error:
+        _flash_cad_warning()
 
 
 def _remove_force_pause_popup(popup: Any) -> None:
@@ -4094,7 +4108,13 @@ def create_poll_tm(
             motor_stage_indicator = state.get("motor_stage_indicator")
             if motor_stage_indicator is not None:
                 motor_stage_indicator.update_from_packet(hk)
-            cad_viewer_launcher.publish_snapshot(cad_viewer_status.build_cad_viewer_snapshot(hk, mode))
+            cad_snapshot = cad_viewer_status.build_cad_viewer_snapshot(hk, mode)
+            cad_snapshot["alert_until"] = _CAD_WARNING_UNTIL
+            current_mms = state.get("mms") or {}
+            cad_snapshot["mms_triggered"] = bool(
+                current_mms.get("pending") or current_mms.get("in_progress") or current_mms.get("latched")
+            )
+            cad_viewer_launcher.publish_snapshot(cad_snapshot)
             update_hk_alarm_lights(state, hk, logger)
 
             # MMS runs continuously while in EB mode and latches on first trigger.
@@ -4106,6 +4126,7 @@ def create_poll_tm(
                         pass
                     else:
                         mms_cfg["pending"] = True
+                        cad_viewer_launcher.publish_alert_state(mms_triggered=True)
 
                         async def _schedule_mms_call() -> None:
                             try:
@@ -4128,6 +4149,7 @@ def create_poll_tm(
                             asyncio.create_task(_schedule_mms_call())
                         except Exception as exc:
                             mms_cfg["pending"] = False
+                            cad_viewer_launcher.publish_alert_state(mms_triggered=False)
                             logger.exception("Could not schedule MMS task: %s", exc)
 
             state["latest_hk_packet"] = hk
@@ -4486,6 +4508,7 @@ async def mms(
         return
 
     mms_cfg["in_progress"] = True
+    cad_viewer_launcher.publish_alert_state(mms_triggered=True)
 
     def _run_mms_actions() -> None:
         mms_cfg = state.setdefault("mms", {})
@@ -4574,6 +4597,7 @@ async def mms(
         raise
     finally:
         mms_cfg["in_progress"] = False
+        cad_viewer_launcher.publish_alert_state(mms_triggered=bool(mms_cfg.get("latched")))
 
 
 # endregion
@@ -4591,7 +4615,7 @@ def create_set_mode(*, app: Any, state: dict[str, Any]) -> Any:
     def set_mode(mode: str) -> None:
         if state.get("ob_replay") is not None and mode != "OB":
             info_log.error("EB mode is unavailable during offline OB replay")
-            ui.notify("Offline replay supports OB logs only", type="negative")
+            notify_negative("Offline replay supports OB logs only")
             return
         if mode not in ("EB", "OB"):
             return
@@ -4670,7 +4694,7 @@ def dispatch_ob_tc(state: dict[str, Any], command: Any, *args: Any, **kwargs: An
     worker_port = getattr(worker, "port", None) if worker is not None else None
     active_port = worker_port if worker is not None else ob_port
     if not _port_is_available(active_port):
-        ui.notify("OB port unavailable", color="negative")
+        notify_negative("OB port unavailable")
         return "ERROR"
 
     if worker is not None:
@@ -4690,7 +4714,7 @@ def dispatch_eb_tc(state: dict[str, Any], command: Any, *args: Any, **kwargs: An
         interface = eb_interface.get_egse_interface()
         state["eb_interface"] = interface
     if interface is None:
-        ui.notify("EB interface unavailable", color="negative")
+        notify_negative("EB interface unavailable")
         return
 
     return command(interface, *args, **kwargs)

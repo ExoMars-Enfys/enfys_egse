@@ -58,11 +58,16 @@ def _receive_snapshots(receiver: socket.socket) -> None:
         except (UnicodeDecodeError, json.JSONDecodeError):
             _logger.warning("Discarded malformed telemetry snapshot for CAD preview")
             continue
-        if not isinstance(snapshot, dict) or not isinstance(snapshot.get("systems"), dict):
+        if not isinstance(snapshot, dict):
             _logger.warning("Discarded telemetry snapshot with an invalid shape")
             continue
         with _snapshot_lock:
-            _latest_snapshot = snapshot
+            if isinstance(snapshot.get("systems"), dict):
+                _latest_snapshot = snapshot
+            elif "alert_until" in snapshot or "mms_triggered" in snapshot:
+                _latest_snapshot = {**(_latest_snapshot or {"systems": {}}), **snapshot}
+            else:
+                _logger.warning("Discarded telemetry snapshot with an invalid shape")
 
 
 def _start_snapshot_receiver(port: int) -> None:
@@ -83,10 +88,13 @@ def _read_latest_snapshot() -> dict[str, Any] | None:
         return _latest_snapshot
 
 
-def _cad_scene_setup_script(scene_id: str, model_id: str, status_label_ids: dict[str, str]) -> str:
+def _cad_scene_setup_script(
+    scene_id: str, model_id: str, status_label_ids: dict[str, str], alert_icon_id: str
+) -> str:
     scene_id_json = json.dumps(scene_id)
     model_id_json = json.dumps(model_id)
     status_label_ids_json = json.dumps(status_label_ids)
+    alert_icon_id_json = json.dumps(alert_icon_id)
     base_carriage_x_json = json.dumps(_CAD_BASE_CARRIAGE_X_M)
     outer_carriage_x_json = json.dumps(_CAD_OUTER_CARRIAGE_X_M)
     view_center_x_json = json.dumps(_CAD_VIEW_CENTER_X_M)
@@ -101,6 +109,7 @@ def _cad_scene_setup_script(scene_id: str, model_id: str, status_label_ids: dict
   const initializeScene = async (attempt = 0) => {{
     const scene = window["scene_" + {scene_id_json}];
     const statusLabelIds = {status_label_ids_json};
+    const alertIcon = document.getElementById({alert_icon_id_json});
     if (!scene) {{
       if (attempt < 300) setTimeout(() => initializeScene(attempt + 1), 100);
       else console.error("Timed out waiting for the Enfys CAD scene to initialize");
@@ -111,6 +120,21 @@ def _cad_scene_setup_script(scene_id: str, model_id: str, status_label_ids: dict
     let latestSnapshot = null;
     let modelComponents = null;
     let statusLabels = null;
+    let alertTimeout = null;
+
+    const updateAlertIcon = () => {{
+      if (alertTimeout !== null) clearTimeout(alertTimeout);
+      alertTimeout = null;
+      if (!alertIcon) return;
+      const now = Date.now() / 1000;
+      const alertUntil = Number(latestSnapshot && latestSnapshot.alert_until);
+      const flashActive = Number.isFinite(alertUntil) && alertUntil > now;
+      const mmsActive = Boolean(latestSnapshot && latestSnapshot.mms_triggered === true);
+      alertIcon.style.display = flashActive || mmsActive ? "block" : "none";
+      if (flashActive && !mmsActive) {{
+        alertTimeout = setTimeout(updateAlertIcon, Math.max(50, (alertUntil - now) * 1000 + 25));
+      }}
+    }};
 
     const stateColors = {{
       normal: 0x2ecc71,
@@ -337,6 +361,7 @@ def _cad_scene_setup_script(scene_id: str, model_id: str, status_label_ids: dict
 
   window.enfysCadApplySnapshot = (snapshot) => {{
     latestSnapshot = snapshot;
+    updateAlertIcon();
     updateModel();
   }};
 
@@ -495,7 +520,13 @@ def _build_viewer_page(*, embedded: bool) -> None:
     ui.add_head_html(
         """
         <style>
-        .cad-viewport { background: radial-gradient(ellipse at center, #424a56, #16191d); }
+        .cad-viewport { background: radial-gradient(ellipse at center, #424a56, #16191d); position:relative; }
+        .cad-alert-indicator {
+          display:none; position:absolute; top:14px; right:18px; z-index:20;
+          color:#ffb300; font-size:44px; filter:drop-shadow(0 0 8px #f44336);
+          animation:cad-alert-flash 0.8s steps(2, start) infinite; pointer-events:none;
+        }
+        @keyframes cad-alert-flash { to { opacity:0.15; transform:scale(0.88); } }
         </style>
         """,
         shared=True,
@@ -590,6 +621,7 @@ def _build_viewer_page(*, embedded: bool) -> None:
                     penumbra=0.8,
                     decay=1.0,
                 )
+                alert_icon = ui.icon("warning").classes("cad-alert-indicator")
 
             status_label_style = (
                 "display:inline-block; padding:3px 5px; border:1px solid #9e9e9e; "
@@ -625,6 +657,7 @@ def _build_viewer_page(*, embedded: bool) -> None:
             cad_scene.html_id,
             cad_model.id,
             {key: label.id for key, label in status_labels.items()},
+            str(alert_icon.id),
         )
     )
 
