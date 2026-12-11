@@ -2,6 +2,8 @@
 import logging
 import threading
 import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 
 # Added packages
 from datetime import datetime
@@ -105,6 +107,17 @@ def configure_send_flow_control(*, should_pause=None, should_abort=None, poll_s:
 def clear_send_flow_control():
     """Disable flow-control hooks for the calling thread."""
     configure_send_flow_control(should_pause=None, should_abort=None)
+
+
+@contextmanager
+def abort_send_when(predicate: Callable[[], bool]) -> Generator[None, None, None]:
+    """Temporarily add an abort condition to this thread's TC flow control."""
+    previous = getattr(_SEND_FLOW_CONTROL, "should_abort", None)
+    _SEND_FLOW_CONTROL.should_abort = lambda: (previous is not None and previous()) or predicate()
+    try:
+        yield
+    finally:
+        _SEND_FLOW_CONTROL.should_abort = previous
 
 
 def _gate_send():

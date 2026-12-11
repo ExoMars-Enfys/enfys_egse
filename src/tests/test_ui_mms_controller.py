@@ -61,6 +61,116 @@ def test_mms_reasons_masks_ob_general_error(monkeypatch) -> None:
     assert ob5v_pre_action is False
 
 
+@pytest.mark.parametrize(
+    "field",
+    ["OB_DIGITAL_TRP", "OB_DETECTOR_TRP", "OB_MECHANISM_TRP", "OB_MOTOR_TRP"],
+)
+@pytest.mark.parametrize("masked", [False, True])
+def test_mms_ob_trp_mask_only_excludes_thermistor_limits(monkeypatch, field, masked) -> None:
+    hk = SimpleNamespace(
+        INSTRUMENT_STATUS_FLAGS=1 << 10,
+        CURRENT_OPERATING_STATE=0x04,
+        OB_HK_ID=1,
+        POST_ERROR_FLAGS=0,
+        ERROR_FLAGS=0,
+    )
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_TRPS", masked)
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_LIMIT_CHECKS", False)
+    monkeypatch.setattr(urc.egse_config, "MMS_EB_ONLY_TEST_MODE", False)
+    monkeypatch.setattr(urc, "decoded", lambda _packet, name: 999.0 if name == field else None)
+
+    reasons, tec, ob5v = urc.mms_reasons(hk, monitoring_limits.mms_alarm_limits())
+
+    assert len(reasons) == int(not masked)
+    assert all(reason.startswith("OB ") and "TRP out of limits" in reason for reason in reasons)
+    assert tec is False
+    assert ob5v is not masked
+
+
+@pytest.mark.parametrize(
+    ("field", "expected", "tec", "ob5v"),
+    [
+        ("OB_3V3_VOLTAGE", "OB FPGA I/O", False, True),
+        ("OB_1V5_VOLTAGE", "OB FPGA Core", False, True),
+        ("EB_MEAS_MAIN_12V", "EB +12V", False, False),
+        ("EB_MEAS_TEC_RAIL", "EB TEC rail", True, False),
+    ],
+)
+def test_mms_ob_trp_mask_keeps_other_limit_checks(monkeypatch, field, expected, tec, ob5v) -> None:
+    hk = SimpleNamespace(
+        INSTRUMENT_STATUS_FLAGS=1 << 10, CURRENT_OPERATING_STATE=0x04, OB_HK_ID=1, ERROR_FLAGS=0
+    )
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_TRPS", True)
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_LIMIT_CHECKS", False)
+    monkeypatch.setattr(urc.egse_config, "MMS_EB_ONLY_TEST_MODE", False)
+    monkeypatch.setattr(urc, "decoded", lambda _packet, name: 999.0 if name == field else None)
+
+    reasons, actual_tec, actual_ob5v = urc.mms_reasons(hk, monitoring_limits.mms_alarm_limits())
+
+    assert len(reasons) == 1
+    assert reasons[0].startswith(f"{expected} out of limits")
+    assert actual_tec is tec
+    assert actual_ob5v is ob5v
+
+
+def test_mms_ob_trp_mask_keeps_error_flags_and_fdir_alarm_reporting(monkeypatch) -> None:
+    hk = SimpleNamespace(
+        INSTRUMENT_STATUS_FLAGS=1 << 10,
+        CURRENT_OPERATING_STATE=0x04,
+        OB_HK_ID=1,
+        ERROR_FLAGS=1,
+        ERROR_FLAGS_BITS=SimpleNamespace(OB_GENERAL_ERROR=1),
+        FDIR_ALARM_FLAGS_BITS=SimpleNamespace(DIGITAL_BOARD_TRP=1),
+    )
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_TRPS", True)
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_GENERAL_ERROR", False)
+    monkeypatch.setattr(urc, "decoded", lambda _packet, _field: None)
+
+    reasons, _, _ = urc.mms_reasons(hk, monitoring_limits.mms_alarm_limits())
+
+    assert reasons == ["HK Error Flags asserted: OB_GENERAL_ERROR"]
+    assert "OB FDIR Alarm: DIGITAL_BOARD_TRP" in urc.ob_alarm_details(hk)
+
+
+@pytest.mark.parametrize("masked", [False, True])
+@pytest.mark.parametrize(
+    "fdir_flag", ["DIGITAL_BOARD_TRP", "DETECTOR_BOARD_TRP", "MECH_BOARD_TRP", "MOTOR_TRP", "FPGA_IO_POWER_SUPPLY"]
+)
+def test_mms_ob_trp_mask_excludes_ob_fdir_summary(monkeypatch, masked, fdir_flag) -> None:
+    hk = SimpleNamespace(
+        INSTRUMENT_STATUS_FLAGS=1 << 10,
+        CURRENT_OPERATING_STATE=0x04,
+        OB_HK_ID=1,
+        ERROR_FLAGS=1,
+        ERROR_FLAGS_BITS=SimpleNamespace(OB_FDIR_ALARM=1),
+        FDIR_ALARM_FLAGS_BITS=SimpleNamespace(**{fdir_flag: 1}),
+    )
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_TRPS", masked)
+    monkeypatch.setattr(urc, "decoded", lambda _packet, _field: None)
+
+    reasons, tec, ob5v = urc.mms_reasons(hk, monitoring_limits.mms_alarm_limits())
+
+    assert reasons == ([] if masked else ["HK Error Flags asserted: OB_FDIR_ALARM"])
+    assert tec is False
+    assert ob5v is False
+    assert f"OB FDIR Alarm: {fdir_flag}" in urc.ob_alarm_details(hk)
+
+
+def test_mms_ob_trp_mask_keeps_other_error_flags_including_eb_fdir(monkeypatch) -> None:
+    hk = SimpleNamespace(
+        ERROR_FLAGS=1,
+        ERROR_FLAGS_BITS=SimpleNamespace(OB_FDIR_ALARM=1, EB_FDIR_ALARM=1, OB_UNRESPONSIVE=1),
+    )
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_TRPS", True)
+    monkeypatch.setattr(urc.egse_config, "MMS_MASK_OB_UNRESPONSIVE", False)
+    monkeypatch.setattr(urc.egse_config, "MMS_EB_ONLY_TEST_MODE", False)
+    monkeypatch.setattr(urc, "decoded", lambda _packet, _field: None)
+
+    reasons, _, _ = urc.mms_reasons(hk, monitoring_limits.mms_alarm_limits())
+
+    assert reasons == ["HK Error Flags asserted: EB_FDIR_ALARM, OB_UNRESPONSIVE"]
+
+
 @pytest.mark.parametrize("ob_hk_id", [0, 1])
 def test_mms_standby_checks_ob_limits_only_after_ob_hk_arrives(monkeypatch, ob_hk_id) -> None:
     hk = SimpleNamespace(

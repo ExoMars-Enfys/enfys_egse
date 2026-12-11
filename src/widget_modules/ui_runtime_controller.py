@@ -250,6 +250,8 @@ def mms_reasons(hk: Any, limits: dict[str, Any]) -> tuple[list[str], bool, bool]
             skip_ob_checks or egse_config.MMS_MASK_OB_LIMIT_CHECKS or egse_config.MMS_EB_ONLY_TEST_MODE
         ):
             continue  # Skip OB parameter checks if OB is off, in SAFE, or explicitly masked
+        if egse_config.MMS_MASK_OB_TRPS and field_name in _EB_OB_TRP_FIELDS:
+            continue
         violated = append_violation(reasons, label, decoded(hk, field_name), limit_tuple(limits.get(limit_key)))
         tec_pre_action = tec_pre_action or (tec_field and violated)
         ob5v_pre_action = ob5v_pre_action or (label.startswith("OB ") and violated)
@@ -262,6 +264,8 @@ def mms_reasons(hk: Any, limits: dict[str, Any]) -> tuple[list[str], bool, bool]
         eb_flags = sorted(k for k, v in vars(ns).items() if v == 1 and k != "RESERVED") if ns is not None else []
         if egse_config.MMS_MASK_OB_GENERAL_ERROR:
             eb_flags = [f for f in eb_flags if f != "OB_GENERAL_ERROR"]
+        if egse_config.MMS_MASK_OB_TRPS:
+            eb_flags = [f for f in eb_flags if f != "OB_FDIR_ALARM"]
         if egse_config.MMS_MASK_OB_UNRESPONSIVE or egse_config.MMS_EB_ONLY_TEST_MODE:
             eb_flags = [f for f in eb_flags if f != "OB_UNRESPONSIVE"]
         if egse_config.MMS_MASK_RS485_ERRORS or egse_config.MMS_EB_ONLY_TEST_MODE:
@@ -1217,9 +1221,6 @@ def _close_force_pause_dialogs() -> None:
     loop.call_soon_threadsafe(_close)
 
 
-_CONFIRM_EVENT = threading.Event()
-_CONFIRM_RESULT: bool = False
-
 _FLASH_ATTENTION_JS = """
 if (!window.__egseOriginalTitle) { window.__egseOriginalTitle = document.title; }
 document.title = '\u26a0 ACTION NEEDED \u2014 ' + window.__egseOriginalTitle;
@@ -1246,6 +1247,9 @@ def request_confirmation(
     confirm_label: str = "Confirm",
     cancel_label: str = "Cancel",
     severity: str | None = None,
+    *,
+    cancel_event: threading.Event | None = None,
+    require_response: bool = False,
 ) -> bool:
     """Show a confirmation dialog and block until the user responds. Safe to call from a background script thread.
 
@@ -1256,12 +1260,18 @@ def request_confirmation(
     """
     loop = _nicegui_core.loop
     if loop is None or not loop.is_running():
+        if require_response:
+            raise RuntimeError("Cannot request confirmation: the GUI event loop is not running")
         info_log.info("[confirm] %s", message)
         return False
 
-    _CONFIRM_EVENT.clear()
+    response_event = threading.Event()
+    result = False
+    dialogs: list[tuple[Any, Any]] = []
 
     def _open_dialogs() -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            return
         for client in list(_NiceGuiClient.instances.values()):
             try:
                 with client:
@@ -1274,21 +1284,22 @@ def request_confirmation(
                         with ui.row().classes("w-full justify-end gap-2"):
 
                             def _cancel(d: Any = dialog) -> None:
-                                global _CONFIRM_RESULT
+                                nonlocal result
                                 d.close()
-                                _CONFIRM_RESULT = False
-                                _CONFIRM_EVENT.set()
+                                result = False
+                                response_event.set()
                                 ui.run_javascript(_RESTORE_TITLE_JS)
 
                             def _confirm(d: Any = dialog) -> None:
-                                global _CONFIRM_RESULT
+                                nonlocal result
                                 d.close()
-                                _CONFIRM_RESULT = True
-                                _CONFIRM_EVENT.set()
+                                result = True
+                                response_event.set()
                                 ui.run_javascript(_RESTORE_TITLE_JS)
 
                             ui.button(cancel_label, on_click=_cancel).props("outline")
                             ui.button(confirm_label, on_click=_confirm).classes("primary-text")
+                    dialogs.append((client, dialog))
                     dialog.open()
                     ui.run_javascript(_FLASH_ATTENTION_JS)
             except Exception as exc:
@@ -1296,12 +1307,22 @@ def request_confirmation(
 
     loop.call_soon_threadsafe(_open_dialogs)
 
-    while not _CONFIRM_EVENT.is_set():
-        if is_aborted():
-            return False
-        time.sleep(0.25)
+    try:
+        while not response_event.is_set():
+            if is_aborted() or (cancel_event is not None and cancel_event.is_set()):
+                return False
+            time.sleep(0.25)
 
-    return _CONFIRM_RESULT
+        return result
+    finally:
+        if cancel_event is not None:
+            def _close_dialogs() -> None:
+                for client, dialog in dialogs:
+                    with client:
+                        dialog.close()
+                        ui.run_javascript(_RESTORE_TITLE_JS)
+
+            loop.call_soon_threadsafe(_close_dialogs)
 
 
 _CHOICE_EVENT = threading.Event()
@@ -2055,6 +2076,10 @@ def perform_acq_check_sync(
     *,
     readings: dict[str, Any] | None = None,
     errors_out: list[str] | None = None,
+    started_event: threading.Event | None = None,
+    finished_event: threading.Event | None = None,
+    cancel_event: threading.Event | None = None,
+    after_hk_sequence: int | None = None,
 ) -> None:
     """Synchronous acquisition wait helper. Blocks until acquisition completes or timeout/abort.
 
@@ -2085,6 +2110,10 @@ def perform_acq_check_sync(
         check_state6: run the t+120s State 6 power consumption check.
         readings: optional output for the measured State 6 and completion readings.
         errors_out: optional output for State 6 power-check errors.
+        started_event: set when acquisition state is observed.
+        finished_event: set when acquisition state ends.
+        cancel_event: interrupt the wait without affecting other scripts.
+        after_hk_sequence: require newer HK when detecting acquisition start.
 
     This can be called from synchronous script code (e.g. inside `run_fft`).
     For async callers, use `await perform_acq_check()` which delegates to `run.io_bound`.
@@ -2121,15 +2150,25 @@ def perform_acq_check_sync(
 
     # --- Phase 1: wait for the EB to enter Acquisition state ---
     while True:
+        if cancel_event is not None and cancel_event.is_set():
+            progress.finish()
+            raise ScriptAbortRequested
         if is_aborted():
             progress.finish()
             notify_negative("Acquisition aborted by user.")
+            if cancel_event is not None:
+                raise ScriptAbortRequested
             raise RuntimeError("Acquisition aborted by user.")
         if time.monotonic() - start_time > acq_timeout_s:
             progress.finish()
             notify_negative("Timeout waiting for acquisition to start.")
             raise TimeoutError("Timeout waiting for acquisition to start.")
-        latest_hk = get_latest_hk()
+        if after_hk_sequence is None:
+            latest_hk = get_latest_hk()
+        else:
+            latest_hk = wait_for_fresh_hk(timeout=1.0, after_sequence=after_hk_sequence)
+            if latest_hk is not None:
+                after_hk_sequence = eb_packet_utility.get_hk_sequence()
         if latest_hk is not None and getattr(latest_hk, "CURRENT_OPERATING_STATE", None) == _ACQ_STATE:
             acq_start_time = time.monotonic()
             sci_count = getattr(latest_hk, "SCIENCE_PACKETS_SENT", 0)
@@ -2138,17 +2177,29 @@ def perform_acq_check_sync(
                 "Acquisition started (CURRENT_OPERATING_STATE=0x08), initial SCIENCE_PACKETS_SENT=%s",
                 sci_count,
             )
+            if started_event is not None:
+                started_event.set()
             break
         progress.update(
             f"Acquisition wait: waiting to start ({time.monotonic() - start_time:.0f}s / {acq_timeout_s:.0f}s)"
         )
-        time.sleep(1)
+        if after_hk_sequence is not None:
+            continue
+        if cancel_event is None:
+            time.sleep(1)
+        else:
+            cancel_event.wait(1)
 
     # --- Phase 2: wait for the EB to leave Acquisition state ---
     while True:
+        if cancel_event is not None and cancel_event.is_set():
+            progress.finish()
+            raise ScriptAbortRequested
         if is_aborted():
             progress.finish()
             notify_negative("Acquisition aborted by user.")
+            if cancel_event is not None:
+                raise ScriptAbortRequested
             raise RuntimeError("Acquisition aborted by user.")
         if time.monotonic() - start_time > acq_timeout_s:
             progress.finish()
@@ -2157,10 +2208,19 @@ def perform_acq_check_sync(
 
         latest_hk = get_latest_hk()
         if latest_hk is None:
-            time.sleep(1)
+            if cancel_event is None:
+                time.sleep(1)
+            else:
+                cancel_event.wait(1)
             continue
 
         cos = getattr(latest_hk, "CURRENT_OPERATING_STATE", None)
+        if cos is None:
+            if cancel_event is None:
+                time.sleep(1)
+            else:
+                cancel_event.wait(1)
+            continue
         if (
             not acq_state6_checked
             and cos == _ACQ_STATE
@@ -2207,15 +2267,15 @@ def perform_acq_check_sync(
 
         cos = getattr(latest_hk, "CURRENT_OPERATING_STATE", None)
         if cos != _ACQ_STATE:
+            if finished_event is not None:
+                finished_event.set()
             sci_count_end = getattr(latest_hk, "SCIENCE_PACKETS_SENT", "N/A")
             acq_complete_msg = (
-                (f"Acquisition complete — CURRENT_OPERATING_STATE=0x{cos:02X}, SCIENCE_PACKETS_SENT={sci_count_end}")
-                if cos is not None
-                else (f"Acquisition complete — SCIENCE_PACKETS_SENT={sci_count_end}")
+                f"Acquisition complete — CURRENT_OPERATING_STATE=0x{cos:02X}, SCIENCE_PACKETS_SENT={sci_count_end}"
             )
             info_log.info(
                 "Acquisition complete: CURRENT_OPERATING_STATE=0x%02X, SCIENCE_PACKETS_SENT=%s at %s",
-                cos if cos is not None else 0,
+                cos,
                 sci_count_end,
                 getattr(latest_hk, "TIME", None),
             )
@@ -2240,7 +2300,10 @@ def perform_acq_check_sync(
             f"(SCI this acq: EB sent {_sci_delta(sent_start, getattr(latest_hk, 'SCIENCE_PACKETS_SENT', None))}, "
             f"received {eb_packet_utility.get_sci_received_count() - received_start})"
         )
-        time.sleep(10)
+        if cancel_event is None:
+            time.sleep(10)
+        else:
+            cancel_event.wait(1)
 
 
 def _sci_delta(sent_start: int | None, sent_now: Any) -> int | str:
@@ -2831,6 +2894,7 @@ def _record_state_check_report(
 def verify_power_state(
     state: str,
     *,
+    tec_clamped: bool = True,
     after_hk_sequence: int | None = None,
     readings: dict[str, Any] | None = None,
     errors_out: list[str] | None = None,
@@ -2850,11 +2914,19 @@ def verify_power_state(
 
     Returns (msg, passed) — the same contract as verify_safe_ret / verify_standby_ret.
     When *after_hk_sequence* is supplied, the check waits for HK newer than that marker.
+    When *tec_clamped* is false, State4/5/7 use no-TEC component expectations.
     Optional readings/errors_out containers receive the actual check measurements
     and errors for structured script pause reports.
     """
     _BOARD_STATES = {"State3", "State4", "State5", "State7"}
     _TEC_STATES = {"State4", "State5", "State7"}
+    consumption_state: str | list[str] = state
+    if not tec_clamped:
+        consumption_state = {
+            "State4": ["State3"],
+            "State5": ["Standby", "Mech", "Det"],
+            "State7": ["State3", "Moving"],
+        }.get(state, state)
 
     errors: list[str] = []
     ch4_current_ma: float | None = None
@@ -2873,7 +2945,7 @@ def verify_power_state(
     # --- PSU consumption + heater check ---
     if state == "State7":
         ch4_current_ma = windowed_consumption_check(
-            state,
+            consumption_state,
             errors,
             latest_hk,
             check_label=state,
@@ -2885,7 +2957,7 @@ def verify_power_state(
         if latest_psu is None:
             errors.append(f"Missing fresh PSU monitor data for {state} verification")
         else:
-            ch4_current_ma = consumption_check(state, latest_psu, errors, latest_hk)
+            ch4_current_ma = consumption_check(consumption_state, latest_psu, errors, latest_hk)
 
     if latest_hk is not None:
         instr = getattr(latest_hk, "INSTR_STATUS_FLAGS", None)
@@ -2900,7 +2972,7 @@ def verify_power_state(
                 errors.append("Det board not enabled (INSTR_STATUS_FLAGS.OB_DETECTOR_BOARD_ENABLED=0)")
 
         # --- TEC clamped at configured current +/- tolerance (State4 / State5 / State7) ---
-        if state in _TEC_STATES:
+        if tec_clamped and state in _TEC_STATES:
             tec_target_a = float(eb_config.TEC_EXPECTED_CURRENT_A)
             tec_tolerance_a = float(eb_config.TEC_CURRENT_TOLERANCE_A)
             tec_current = getattr(latest_hk, "EB_TEC_DRIVE_CURRENT", 0) * 0.0000162

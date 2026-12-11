@@ -18,6 +18,24 @@ def test_gate_send_sleeps_while_paused(monkeypatch) -> None:
     assert sleep_calls == [0.05]
 
 
+def test_temporary_abort_condition_cancels_paused_send_and_restores_original(monkeypatch) -> None:
+    finished = threading.Event()
+    original_abort = threading.Event()
+    paused = threading.Event()
+    paused.set()
+    monkeypatch.setattr(ebtcs.time, "sleep", lambda _seconds: finished.set())
+    ebtcs.configure_send_flow_control(should_pause=paused.is_set, should_abort=original_abort.is_set)
+    try:
+        with ebtcs.abort_send_when(finished.is_set):
+            assert ebtcs._gate_send() == "ERROR"
+        paused.clear()
+        assert ebtcs._gate_send() is None
+        original_abort.set()
+        assert ebtcs._gate_send() == "ERROR"
+    finally:
+        ebtcs.clear_send_flow_control()
+
+
 def test_paused_script_does_not_block_manual_safe_or_psu_ret(monkeypatch) -> None:
     paused = threading.Event()
     resume = threading.Event()

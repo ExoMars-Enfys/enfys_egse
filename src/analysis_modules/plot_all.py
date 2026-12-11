@@ -42,7 +42,7 @@ if callable(_reconfigure):
     _reconfigure(encoding="utf-8", errors="replace")
 
 DEFAULT_LOG_DIRECTORY = Path.home()
-RS422_TIME_OFFSET_HOURS = 1.0
+RS422_TIME_OFFSET_HOURS = 0
 _DATAPOINT_PICK_RADIUS_PX = 10
 PLOT_FONT_SIZE = 15.0
 PLOT_FIGURE_BASE_WIDTH = 16.0
@@ -2136,10 +2136,6 @@ def _draw_all_axes(
         times = psu_data[channel]["times"]
         currents = psu_data[channel]["i"]
         finite = [(t, i) for t, i in zip(times, currents) if np.isfinite(i)]
-        if hk_timestamps:
-            hk_start = hk_timestamps[0]
-            hk_end = hk_timestamps[-1]
-            finite = [(t, i) for t, i in finite if hk_start <= t <= hk_end]
 
         show_raw = True
         show_ma = False
@@ -2156,7 +2152,7 @@ def _draw_all_axes(
             ax_psu.text(
                 0.5,
                 0.5,
-                f"No overlapping PSU {channel} current samples",
+                f"No finite PSU {channel} current samples",
                 transform=ax_psu.transAxes,
                 ha="center",
                 va="center",
@@ -2167,10 +2163,6 @@ def _draw_all_axes(
         if channel == "CH4" and show_ma and isinstance(replay_ma_series, tuple):
             ma_times, ma_vals = replay_ma_series
             finite_ma = [(t, i) for t, i in zip(ma_times, ma_vals) if np.isfinite(i)]
-            if hk_timestamps:
-                hk_start = hk_timestamps[0]
-                hk_end = hk_timestamps[-1]
-                finite_ma = [(t, i) for t, i in finite_ma if hk_start <= t <= hk_end]
             if finite_ma:
                 ma_t, ma_i = zip(*finite_ma)
                 ax_psu.plot(ma_t, ma_i, "-", linewidth=1.8, color="#0b6e4f", label="CH4 MA(5)")

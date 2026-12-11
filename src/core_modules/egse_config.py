@@ -41,6 +41,9 @@ eb_post_queue = Queue(maxsize=100)
 psu_queue = Queue(maxsize=100)
 sci_queue = Queue(maxsize=100)
 
+# Enable the -55 C INST FFT sequence and its temporary MMS OB TRP mask.
+INST_FFT_COLD_CASE: bool = True
+
 
 
 
@@ -59,6 +62,10 @@ MMS_MASK_OB_GENERAL_ERROR: bool = False
 # are excluded from MMS trigger conditions. Intended for EB-only runs without an OB
 # attached, where every OB channel reads out of limits.
 MMS_MASK_OB_LIMIT_CHECKS: bool = False
+
+# Runtime mask managed by the INST FFT cold case. When active, excludes the
+# four OB thermistor limits and aggregate OB_FDIR_ALARM flag from MMS.
+MMS_MASK_OB_TRPS: bool = False
 
 # When True, OB_UNRESPONSIVE in the EB ERROR_FLAGS is excluded from MMS trigger
 # conditions. Intended for EB-only runs where the EB flags the missing OB.

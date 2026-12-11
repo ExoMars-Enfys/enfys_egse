@@ -1,5 +1,7 @@
 from datetime import datetime
+import threading
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -36,6 +38,107 @@ def test_acquisition_completion_does_not_check_science_point_temperatures(monkey
     monkeypatch.setattr(urc, "notify_positive", lambda _message: None)
 
     urc.perform_acq_check_sync(acq_timeout_s=1, check_state6=False)
+
+
+def test_acquisition_wait_signals_fresh_start_and_completion(monkeypatch) -> None:
+    started, finished, cancel = threading.Event(), threading.Event(), threading.Event()
+    fresh_hk = Mock(return_value=SimpleNamespace(CURRENT_OPERATING_STATE=8, SCIENCE_PACKETS_SENT=0))
+    states = iter([None, 4])
+
+    def latest_hk():
+        assert not finished.is_set()
+        return SimpleNamespace(CURRENT_OPERATING_STATE=next(states), SCIENCE_PACKETS_SENT=0)
+
+    monkeypatch.setattr(urc, "wait_for_fresh_hk", fresh_hk)
+    monkeypatch.setattr(urc, "get_latest_hk", latest_hk)
+    monkeypatch.setattr(cancel, "wait", lambda _timeout: False)
+    monkeypatch.setattr(urc.eb_packet_utility, "get_hk_sequence", lambda: 43)
+    monkeypatch.setattr(urc.eb_packet_utility, "get_sci_received_count", lambda: 0)
+    monkeypatch.setattr(urc, "_warn_if_sci_packets_missing", Mock())
+    monkeypatch.setattr(urc, "ProgressNotifier", lambda *_args: SimpleNamespace(finish=Mock(), update=Mock()))
+    monkeypatch.setattr(urc, "is_aborted", lambda: False)
+    monkeypatch.setattr(urc, "notify_positive", Mock())
+
+    urc.perform_acq_check_sync(
+        acq_timeout_s=1, check_state6=False, started_event=started, finished_event=finished,
+        cancel_event=cancel, after_hk_sequence=42,
+    )
+
+    fresh_hk.assert_called_once_with(timeout=1.0, after_sequence=42)
+    assert started.is_set()
+    assert finished.is_set()
+
+
+def test_acquisition_wait_cancellation_finishes_progress(monkeypatch) -> None:
+    cancel = threading.Event()
+    cancel.set()
+    progress = SimpleNamespace(finish=Mock(), update=Mock())
+    monkeypatch.setattr(urc, "ProgressNotifier", lambda *_args: progress)
+    monkeypatch.setattr(urc.eb_packet_utility, "get_sci_received_count", lambda: 0)
+
+    with pytest.raises(urc.ScriptAbortRequested):
+        urc.perform_acq_check_sync(check_state6=False, cancel_event=cancel)
+
+    progress.finish.assert_called_once()
+
+
+@pytest.mark.parametrize("response", ["finished", "confirm", "cancel"])
+def test_confirmation_closes_on_response_or_acquisition_finish(monkeypatch, response) -> None:
+    cancel = threading.Event()
+    buttons = {}
+
+    class Element:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def props(self, *_args):
+            return self
+
+        def classes(self, *_args):
+            return self
+
+        def open(self):
+            pass
+
+        def close(self):
+            self.closed = True
+
+    dialog = Element()
+    loop = SimpleNamespace(is_running=lambda: True, call_soon_threadsafe=lambda func: func())
+
+    def button(label, *, on_click):
+        buttons[label] = on_click
+        return Element()
+
+    ui = SimpleNamespace(
+        dialog=lambda: dialog, card=Element, label=lambda *_args: Element(), separator=Mock(),
+        row=Element, button=button, run_javascript=Mock(),
+    )
+    monkeypatch.setattr(urc, "_nicegui_core", SimpleNamespace(loop=loop))
+    monkeypatch.setattr(urc, "_NiceGuiClient", SimpleNamespace(instances={"client": Element()}))
+    monkeypatch.setattr(urc, "ui", ui)
+    monkeypatch.setattr(urc, "_render_message_lines", Mock())
+    monkeypatch.setattr(urc, "is_aborted", lambda: False)
+    def respond(_seconds):
+        if response == "finished":
+            cancel.set()
+        else:
+            buttons["Confirm" if response == "confirm" else "Cancel"]()
+
+    monkeypatch.setattr(urc, "time", SimpleNamespace(sleep=respond))
+
+    assert urc.request_confirmation("Choose", cancel_event=cancel, require_response=True) is (response == "confirm")
+    assert dialog.closed is True
+
+
+def test_required_confirmation_fails_without_gui(monkeypatch) -> None:
+    monkeypatch.setattr(urc, "_nicegui_core", SimpleNamespace(loop=None))
+
+    with pytest.raises(RuntimeError, match="GUI event loop is not running"):
+        urc.request_confirmation("Choose", require_response=True)
 
 
 def test_acquisition_report_preserves_state6_failure(monkeypatch) -> None:
