@@ -33,6 +33,7 @@ class MotorStageIndicator:
     marker: Any
     position_label: Any
     progress_label: Any
+    header: Any
 
     def set_no_data(self) -> None:
         self.fill.style("width: 0%;")
@@ -82,7 +83,7 @@ def create_motor_stage_indicator() -> MotorStageIndicator:
     with ui.card().classes("w-full gap-3 p-4").style(
         "border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px;"
     ) as card:
-        with ui.row().classes("w-full items-center justify-between no-wrap"):
+        with ui.row().classes("w-full items-center justify-between no-wrap") as header:
             ui.label("MOTOR POSITION").style(
                 "color: var(--heading-color); font-size: 0.95rem; font-weight: 650; letter-spacing: 0.08em;"
             )
@@ -138,4 +139,4 @@ def create_motor_stage_indicator() -> MotorStageIndicator:
             "color: rgba(255, 255, 255, 0.72); font-size: 0.85rem; text-align: right;"
         )
 
-    return MotorStageIndicator(card, fill, marker, position_label, progress_label)
+    return MotorStageIndicator(card, fill, marker, position_label, progress_label, header)

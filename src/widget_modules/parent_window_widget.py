@@ -47,6 +47,54 @@ _RSRC_DIR = Path(__file__).resolve().parent.parent.parent / "rsrc"
 _CSS_PATH = _RSRC_DIR / "guimasterconfig.css"
 
 
+def create_motor_stage_with_cad_viewer() -> motor_stage_widget.MotorStageIndicator:
+    indicator = motor_stage_widget.create_motor_stage_indicator()
+    with indicator.header:
+        toggle = ui.button(icon="keyboard_arrow_down").props(
+            'flat dense round aria-label="Toggle CAD viewer" aria-expanded=false'
+        )
+        toggle.tooltip("Toggle CAD viewer")
+
+    with ui.column().classes("w-full gap-0") as viewer_container:
+        with ui.element("div").classes("w-full").style(
+            "aspect-ratio: 9 / 5; min-height:300px; max-height:400px; overflow:hidden; "
+            "border:1px solid rgba(255,255,255,.18); border-radius:8px;"
+        ):
+            viewer_frame = ui.element("iframe").props(
+                'title="Enfys CAD telemetry view" loading="lazy"'
+            ).style("display:block; width:100%; height:100%; border:0;")
+        viewer_error = ui.label("").classes("text-caption text-negative")
+    viewer_container.set_visibility(False)
+    opened = False
+    loaded = False
+    loading = False
+
+    async def toggle_viewer() -> None:
+        nonlocal opened, loaded, loading
+        opened = not opened
+        viewer_container.set_visibility(opened)
+        toggle.props(
+            f"icon=keyboard_arrow_{'up' if opened else 'down'} "
+            f"aria-expanded={'true' if opened else 'false'}"
+        )
+        if not opened or loaded or loading:
+            return
+        loading = True
+        viewer_error.set_text("")
+        try:
+            viewer_url = await run.io_bound(cad_viewer_launcher.start_viewer)
+            viewer_frame.props(f"src={viewer_url}/embedded")
+            loaded = True
+        except Exception:
+            logger.exception("Could not start the embedded CAD viewer")
+            viewer_error.set_text("CAD viewer unavailable")
+        finally:
+            loading = False
+
+    toggle.on_click(toggle_viewer)
+    return indicator
+
+
 def build_ui(
     *,
     default_mode: str = egse_config.DEFAULT_STARTUP_MODE,
@@ -501,28 +549,8 @@ def build_ui(
                         replay_channel_by_mode={"OB": ["CH4"], "EB": ["CH4"]},
                     )
 
-                    motor_stage_indicator = motor_stage_widget.create_motor_stage_indicator()
+                    motor_stage_indicator = create_motor_stage_with_cad_viewer()
                     state["motor_stage_indicator"] = motor_stage_indicator
-
-                    with ui.element("div").classes("w-full").style(
-                        "aspect-ratio: 9 / 5; min-height:300px; max-height:400px; overflow:hidden; "
-                        "border:1px solid rgba(255,255,255,.18); border-radius:8px;"
-                    ):
-                        cad_viewer_frame = ui.element("iframe").props(
-                            'title="Enfys CAD telemetry view" loading="lazy"'
-                        ).style("display:block; width:100%; height:100%; border:0;")
-                    cad_viewer_error = ui.label("").classes("text-caption text-negative")
-
-                    async def load_embedded_cad_viewer() -> None:
-                        try:
-                            viewer_url = await run.io_bound(cad_viewer_launcher.start_viewer)
-                        except Exception:
-                            logger.exception("Could not start the embedded CAD viewer")
-                            cad_viewer_error.set_text("CAD viewer unavailable")
-                            return
-                        cad_viewer_frame.props(f"src={viewer_url}/embedded")
-
-                    ui.timer(0.1, load_embedded_cad_viewer, once=True)
 
                 bind_ob_master_toggle_cards(
                     ch1_card,
