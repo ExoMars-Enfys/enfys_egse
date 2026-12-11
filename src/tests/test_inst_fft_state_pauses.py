@@ -316,7 +316,8 @@ def test_state7_window_uses_median_of_moving_psu_samples(monkeypatch):
 
 
 @pytest.mark.parametrize("verification", [False, True])
-def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
+@pytest.mark.parametrize("halt_motor", [False, True])
+def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification, halt_motor):
     pauses = []
     park_events = []
     acquisition_events = []
@@ -340,6 +341,7 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
         "ob_homing",
         "set_tec_setpoint",
         "set_acq_configs",
+        "set_fdir",
         "acquisition",
         "generic_tc",
         "ob_park",
@@ -348,6 +350,11 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
         monkeypatch.setattr(fft.ebtcs, command, Mock())
 
     monkeypatch.setattr(fft.ebtcs, "acquisition", lambda *_args: acquisition_events.append("acquisition"))
+    monkeypatch.setattr(
+        fft.ebtcs,
+        "generic_tc",
+        Mock(side_effect=lambda *_args: acquisition_events.append("generic_tc")),
+    )
     def set_tec_current(_interface, _mode, current):
         hk.EB_TEC_DRIVE_CURRENT = current
 
@@ -371,7 +378,11 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
     monkeypatch.setattr(eb_config, "TEC_CURRENT_TOLERANCE_A", 0.01)
     monkeypatch.setattr(urc, "abortible_sleep", Mock())
     monkeypatch.setattr(urc, "perform_homing_check_sync", Mock())
-    monkeypatch.setattr(fft.ebtcs, "ob_park", lambda *_args: park_events.append("park"))
+    def record_park(*_args):
+        park_events.append("park")
+        acquisition_events.append("park")
+
+    monkeypatch.setattr(fft.ebtcs, "ob_park", record_park)
     park_check = Mock(side_effect=lambda **_kwargs: park_events.append("check"))
     monkeypatch.setattr(urc, "perform_park_check_sync", park_check)
 
@@ -398,10 +409,14 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
 
     def request_confirmation(message, **kwargs):
         confirmation_calls.append((message, kwargs))
+        if kwargs.get("title") == "Fixed-point acquisition":
+            acquisition_events.append("halt choice")
+            return halt_motor
         acquisition_events.append("confirmation")
         return True
 
     monkeypatch.setattr(urc, "request_confirmation", request_confirmation)
+    monkeypatch.setattr(urc, "is_aborted", lambda: False)
 
     def verify(*args, readings, errors_out, **kwargs):
         readings["PSU_EB_I (mA)"] = 123.0
@@ -413,6 +428,23 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
 
     fft.run_fft(verification=verification)
 
+    first_acquisition_index = acquisition_events.index("acquisition")
+    assert acquisition_events[first_acquisition_index - 1] == "confirmation"
+    assert acquisition_events.index(("pause", "1st Dark Scan. Click to continue once ready.")) < first_acquisition_index
+    fixed_point_park_index = len(acquisition_events) - 1 - acquisition_events[::-1].index("park")
+    if halt_motor:
+        assert acquisition_events[fixed_point_park_index - 2:fixed_point_park_index] == ["halt choice", "generic_tc"]
+        assert fft.ebtcs.generic_tc.call_args.args[1:] == (0x01, 0x0B, *([0x00] * 15))
+    else:
+        assert acquisition_events[fixed_point_park_index - 1] == "halt choice"
+        assert fft.ebtcs.generic_tc.call_count == 1
+    assert len(confirmation_calls) == 2
+    _, confirmation_options = confirmation_calls[0]
+    assert confirmation_options["confirm_label"] == "Continue"
+    assert confirmation_options["cancel_label"] == "Abort"
+    _, halt_options = confirmation_calls[1]
+    assert halt_options["confirm_label"] == "Halt motor"
+    assert halt_options["cancel_label"] == "Continue without halt"
     read_trps.assert_called_once()
     for command in (fft.ebtcs.en_mech_heater, fft.ebtcs.en_det_heater):
         assert sum(call.args[1] == 0x1 for call in command.call_args_list) == 3
@@ -420,14 +452,6 @@ def test_inst_fft_pauses_for_every_state_check(monkeypatch, verification):
     assert sum(call.args[1:] == heater_check_config for call in fft.ebtcs.set_heater_configs.call_args_list) == 0
     assert fft.ebtcs.set_heater_configs.call_count == 3
     assert sum(call.kwargs.get("color") == "warning" for call in skip_warning.call_args_list) == 6
-
-    first_acquisition_index = acquisition_events.index("acquisition")
-    assert acquisition_events[first_acquisition_index - 1] == "confirmation"
-    assert acquisition_events.index(("pause", "1st Dark Scan. Click to continue once ready.")) < first_acquisition_index
-    assert len(confirmation_calls) == 1
-    _, confirmation_options = confirmation_calls[0]
-    assert confirmation_options["confirm_label"] == "Continue"
-    assert confirmation_options["cancel_label"] == "Abort"
     assert park_events == ["park", "check", "repeat"] * 3
     assert park_check.call_count == 3
     assert all(call.kwargs["after_hk_sequence"] == 10 for call in park_check.call_args_list)

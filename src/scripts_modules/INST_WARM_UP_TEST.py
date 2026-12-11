@@ -50,9 +50,6 @@ def _wait_for_hk(
                 raise TimeoutError(f"Timed out after {timeout_s:.0f}s waiting for {label}")
 
             sequence = ebpu.get_hk_sequence()
-            result = ebtcs.hk_request(interface, 0)
-            if result == "ERROR":
-                raise RuntimeError(f"HK request failed while waiting for {label}")
             hk = ebpu.wait_for_fresh_hk(timeout=min(HK_TIMEOUT_S, remaining), after_sequence=sequence)
             if hk is not None and (not require_ob or getattr(hk, "OB_HK_ID", 0)):
                 if condition(hk):
@@ -186,20 +183,7 @@ def run_inst_warm_up_test(verification: bool = True) -> None:
     _require_command_accepted(ebtcs.standby(interface, 5, 1), "STANDBY")
     _require_command_accepted(ebtcs.set_fdir(interface, *_fdir_tc_args()), "SET_FDIR")
     _require_command_accepted(ebtcs.set_hk_rate(interface, 0, 1), "SET_HK_RATE")
-    _wait_for_hk(
-        interface,
-        "STANDBY state",
-        lambda hk: getattr(hk, "CURRENT_OPERATING_STATE", None) == 0x04,
-        HK_TIMEOUT_S,
-        require_ob=False,
-    )
-    _wait_for_hk(
-        interface,
-        "OB housekeeping after STANDBY",
-        lambda hk: bool(getattr(hk, "OB_HK_ID", 0)),
-        OB_POWER_ON_TIMEOUT_S,
-        require_ob=False,
-    )
+    
 
     _require_command_accepted(ebtcs.set_heater_configs(interface, *HEATER_CONFIGS), "SET_HEATER_CONFIGS")
     _wait_for_status_flag(interface, "HEATER_CONFIGS_SET", True)

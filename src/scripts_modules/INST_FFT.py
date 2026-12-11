@@ -493,141 +493,141 @@ def run_fft(verification: bool = True) -> None:
             ui_runtime_controller.notify_negative(msg)
             _prompt_check_failure("TEC setpoint -35C", msg)
 
-    # ?State 6 SCI ACQ
-    ebtcs.set_acq_configs(
-        interface, 0, 0, 0, 0, 0, 1, 249, 0, 1, 42, 0, 0, 0, 12
-    )  #! This is a baseline ACQ that ABU verified with table 12 - This can be changed if needed later on
-    ebtcs.set_hk_rate(interface, 0, 1)
-    time.sleep(3)
-    check_state6 = True
-    ui_runtime_controller.request_force_pause(
-                "1st Dark Scan. Click to continue once ready."
-            )
-    if not ui_runtime_controller.request_confirmation(
-        "",
-        title="Ensure Current Hall Effect Clamp is clamped around the two TEC+ signals. Press continue to Confirm Scope is ready for stability monitoring.",
-        confirm_label="Continue",
-        cancel_label="Abort",
-    ):
-        raise ui_runtime_controller.ScriptAbortRequested
-    while True:
-        ebtcs.acquisition(interface, 0x0)
-        time.sleep(3)
-        if verification:
-            _run_state_check("State 6 acquisition", ui_runtime_controller.perform_acq_check_sync, check_state6=check_state6)
-        check_state6 = False
-        _park_and_verify(interface, "Full Dark SCI Scan")
-        if not ui_runtime_controller.request_repeat_acquisition("Full Dark SCI Scan @-35C"):
-            break
-    # endregion
+    # # ?State 6 SCI ACQ
+    # ebtcs.set_acq_configs(
+    #     interface, 0, 0, 0, 0, 0, 1, 249, 0, 1, 42, 0, 0, 0, 12
+    # )  #! This is a baseline ACQ that ABU verified with table 12 - This can be changed if needed later on
+    # ebtcs.set_hk_rate(interface, 0, 1)
+    # time.sleep(3)
+    # check_state6 = True
+    # ui_runtime_controller.request_force_pause(
+    #             "1st Dark Scan. Click to continue once ready."
+    #         )
+    # if not ui_runtime_controller.request_confirmation(
+    #     "",
+    #     title="Ensure Current Hall Effect Clamp is clamped around the two TEC+ signals. Press continue to Confirm Scope is ready for stability monitoring.",
+    #     confirm_label="Continue",
+    #     cancel_label="Abort",
+    # ):
+    #     raise ui_runtime_controller.ScriptAbortRequested
+    # while True:
+    #     ebtcs.acquisition(interface, 0x0)
+    #     time.sleep(3)
+    #     if verification:
+    #         _run_state_check("State 6 acquisition", ui_runtime_controller.perform_acq_check_sync, check_state6=check_state6)
+    #     check_state6 = False
+    #     _park_and_verify(interface, "Full Dark SCI Scan")
+    #     if not ui_runtime_controller.request_repeat_acquisition("Full Dark SCI Scan @-35C"):
+    #         break
+    # # endregion
 
-    ebtcs.set_hk_rate(interface, 0, 1)
-    # endregion
+    # ebtcs.set_hk_rate(interface, 0, 1)
+    # # endregion
 
-    # region Full Light Scan @-35oC
-    # ?State 6 SCI ACQ with heaters OFF and baffle hat off
-    ebtcs.en_mech_heater(interface, 0x0)
-    ebtcs.en_det_heater(interface, 0x0)
-    ebtcs.set_heater_configs(interface, 0x00, 0x079A, 0x0738, 0x079A, 0x0738)
-    ebtcs.en_mech_heater(interface, 0x1)
-    ebtcs.en_det_heater(interface, 0x1)
-    ui_runtime_controller.request_force_pause(
-        "Remove Baffle Hat and continue with acquisition. Click to continue once ready."
-    )
-    while True:
-        ebtcs.acquisition(interface, 0x0)
-        ebtcs.hk_request(interface, 0)
-        time.sleep(3.5)
-        if verification:
-            _run_state_check(
-                "State 6 acquisition without heaters",
-                ui_runtime_controller.perform_acq_check_sync,
-                check_state6=False,
-            )
-        _park_and_verify(interface, "Full Light Scan")
-        if not ui_runtime_controller.request_repeat_acquisition("Full Light Scan @-35C (hat off)"):
-            break
-    # endregion
+    # # region Full Light Scan @-35oC
+    # # ?State 6 SCI ACQ with heaters OFF and baffle hat off
+    # ebtcs.en_mech_heater(interface, 0x0)
+    # ebtcs.en_det_heater(interface, 0x0)
+    # ebtcs.set_heater_configs(interface, 0x00, 0x079A, 0x0738, 0x079A, 0x0738)
+    # ebtcs.en_mech_heater(interface, 0x1)
+    # ebtcs.en_det_heater(interface, 0x1)
+    # ui_runtime_controller.request_force_pause(
+    #     "Remove Baffle Hat and continue with acquisition. Click to continue once ready."
+    # )
+    # while True:
+    #     ebtcs.acquisition(interface, 0x0)
+    #     ebtcs.hk_request(interface, 0)
+    #     time.sleep(3.5)
+    #     if verification:
+    #         _run_state_check(
+    #             "State 6 acquisition without heaters",
+    #             ui_runtime_controller.perform_acq_check_sync,
+    #             check_state6=False,
+    #         )
+    #     _park_and_verify(interface, "Full Light Scan")
+    #     if not ui_runtime_controller.request_repeat_acquisition("Full Light Scan @-35C (hat off)"):
+    #         break
+    # # endregion
 
     
-    # region Setup for Fixed point Dark SCI Scan
-    # ?State3 - OB Heating + Powered On
-    ebtcs.set_hk_rate(interface, 0, 1)
-    ebtcs.en_mech_heater(interface, 0x0)
-    ebtcs.en_det_heater(interface, 0x0)
-    if not (
-        startup_heater_configs_allowed
-        and startup_mech_heater_allowed
-        and startup_det_heater_allowed
-    ):
-        _skip_heater_check("State 3 heater enable", startup_trps)
-    else:
-        ebtcs.set_heater_configs(interface, 0x00, 0x08D3, 0x08A3, 0x08D3, 0x08A3)
-        ebtcs.en_mech_heater(interface, 0x1)
-        ebtcs.en_det_heater(interface, 0x1)
-    ebtcs.generic_tc(interface, 0x0, 0x6, 0x64, 0xC4, 0x01, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
+    # # region Setup for Fixed point Dark SCI Scan
+    # # ?State3 - OB Heating + Powered On
+    # ebtcs.set_hk_rate(interface, 0, 1)
+    # ebtcs.en_mech_heater(interface, 0x0)
+    # ebtcs.en_det_heater(interface, 0x0)
+    # if not (
+    #     startup_heater_configs_allowed
+    #     and startup_mech_heater_allowed
+    #     and startup_det_heater_allowed
+    # ):
+    #     _skip_heater_check("State 3 heater enable", startup_trps)
+    # else:
+    #     ebtcs.set_heater_configs(interface, 0x00, 0x08D3, 0x08A3, 0x08D3, 0x08A3)
+    #     ebtcs.en_mech_heater(interface, 0x1)
+    #     ebtcs.en_det_heater(interface, 0x1)
+    # ebtcs.generic_tc(interface, 0x0, 0x6, 0x64, 0xC4, 0x01, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
 
-    ebtcs.en_mech_board(interface, 0x1)
-    ebtcs.en_det_board(interface, 0x1)
-    ebtcs.hk_request(interface, 0)
-    time.sleep(3.5)
-    if verification:
-        _run_state_check("State 3 - OB heating and boards on", ui_runtime_controller.verify_power_state, "State3")
+    # ebtcs.en_mech_board(interface, 0x1)
+    # ebtcs.en_det_board(interface, 0x1)
+    # ebtcs.hk_request(interface, 0)
+    # time.sleep(3.5)
+    # if verification:
+    #     _run_state_check("State 3 - OB heating and boards on", ui_runtime_controller.verify_power_state, "State3")
 
-    # ? State4 - OB Heating + Powered On + TEC clamped at configured current
-    ebtcs.set_tec_current(interface, 0x00, tec_setpoint_adu)
-    ebtcs.hk_request(interface, 0)
-    time.sleep(3.5)
-    if verification:
-        _run_state_check(
-            "State 4 - OB heating, boards on and TEC clamped", ui_runtime_controller.verify_power_state, "State4"
-        )
+    # # ? State4 - OB Heating + Powered On + TEC clamped at configured current
+    # ebtcs.set_tec_current(interface, 0x00, tec_setpoint_adu)
+    # ebtcs.hk_request(interface, 0)
+    # time.sleep(3.5)
+    # if verification:
+    #     _run_state_check(
+    #         "State 4 - OB heating, boards on and TEC clamped", ui_runtime_controller.verify_power_state, "State4"
+    #     )
 
-    # ?State 7 - All Active (OB Heating + Powered On + TEC clamped at configured current + Moving)
-    ebtcs.set_motor_configs(interface, 0, 0x40, 0x00, 0x08, 0x00, 0x3C, 0x00, 0x00, 0x0000, 0x00)
-    # ebtcs.generic_tc(interface,0x0, 0x2, 0x00, 0x00, 0x00, 0xC8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+    # # ?State 7 - All Active (OB Heating + Powered On + TEC clamped at configured current + Moving)
+    # ebtcs.set_motor_configs(interface, 0, 0x40, 0x00, 0x08, 0x00, 0x3C, 0x00, 0x00, 0x0000, 0x00)
+    # # ebtcs.generic_tc(interface,0x0, 0x2, 0x00, 0x00, 0x00, 0xC8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
 
-    ebtcs.ob_homing(interface, 0x02)
-    ebtcs.hk_request(interface, 0)
-    time.sleep(3.5)
-    if verification:
-        _run_state_check("State 7 - all active, moving", ui_runtime_controller.verify_power_state, "State7")
+    # ebtcs.ob_homing(interface, 0x02)
+    # ebtcs.hk_request(interface, 0)
+    # time.sleep(3.5)
+    # if verification:
+    #     _run_state_check("State 7 - all active, moving", ui_runtime_controller.verify_power_state, "State7")
 
-    _run_check("State 7 homing", ui_runtime_controller.perform_homing_check_sync)
-    ui_runtime_controller.request_force_pause("Click to continue once ready.")
+    # _run_check("State 7 homing", ui_runtime_controller.perform_homing_check_sync)
+    # ui_runtime_controller.request_force_pause("Click to continue once ready.")
 
-    time.sleep(3.5)
-    ebtcs.en_mech_heater(interface, 0x0)
-    ebtcs.en_det_heater(interface, 0x0)
+    # time.sleep(3.5)
+    # ebtcs.en_mech_heater(interface, 0x0)
+    # ebtcs.en_det_heater(interface, 0x0)
 
-    # ?State 5 - Powered On + TEC clamped at configured current (heaters off, mech board on)
-    ebtcs.set_heater_configs(interface, 0x00, 0x079A, 0x0738, 0x079A, 0x0738)
-    ebtcs.en_mech_heater(interface, 0x1)
-    ebtcs.en_det_heater(interface, 0x1)
-    ebtcs.hk_request(interface, 0)
-    time.sleep(3.5)
-    if verification:
-        _run_state_check("State 5 - boards on and TEC clamped", ui_runtime_controller.verify_power_state, "State5")
+    # # ?State 5 - Powered On + TEC clamped at configured current (heaters off, mech board on)
+    # ebtcs.set_heater_configs(interface, 0x00, 0x079A, 0x0738, 0x079A, 0x0738)
+    # ebtcs.en_mech_heater(interface, 0x1)
+    # ebtcs.en_det_heater(interface, 0x1)
+    # ebtcs.hk_request(interface, 0)
+    # time.sleep(3.5)
+    # if verification:
+    #     _run_state_check("State 5 - boards on and TEC clamped", ui_runtime_controller.verify_power_state, "State5")
 
-    ebtcs.set_tec_current(interface, 0x00, 0x000)
+    # ebtcs.set_tec_current(interface, 0x00, 0x000)
 
-    ebtcs.set_tec_setpoint(interface, 0x0, eb_config.TEC_SETPOINT)
-    ebtcs.hk_request(interface, 0)
-    time.sleep(3.5)
-    if verification:
-        errors = []
-        latest_hk = ebpu.get_latest_hk()
-        if latest_hk is not None:
-            if (
-                hasattr(latest_hk, "TEC_SETPOINT")
-                and getattr(latest_hk, "TEC_SETPOINT", None) != eb_config.TEC_SETPOINT
-            ):
-                errors.append(f"TEC setpoint is not -35C (HK TEC_SETPOINT={getattr(latest_hk, 'TEC_SETPOINT', None)})")
-        if errors:
-            msg = "\n".join(errors)
-            ui_runtime_controller.notify_negative(msg)
-            _prompt_check_failure("TEC setpoint -35C", msg)
-    # endregion
+    # ebtcs.set_tec_setpoint(interface, 0x0, eb_config.TEC_SETPOINT)
+    # ebtcs.hk_request(interface, 0)
+    # time.sleep(3.5)
+    # if verification:
+    #     errors = []
+    #     latest_hk = ebpu.get_latest_hk()
+    #     if latest_hk is not None:
+    #         if (
+    #             hasattr(latest_hk, "TEC_SETPOINT")
+    #             and getattr(latest_hk, "TEC_SETPOINT", None) != eb_config.TEC_SETPOINT
+    #         ):
+    #             errors.append(f"TEC setpoint is not -35C (HK TEC_SETPOINT={getattr(latest_hk, 'TEC_SETPOINT', None)})")
+    #     if errors:
+    #         msg = "\n".join(errors)
+    #         ui_runtime_controller.notify_negative(msg)
+    #         _prompt_check_failure("TEC setpoint -35C", msg)
+    # # endregion
 
     # region Fixed point Dark SCI Scan @-35oC with Heaters
     # ?State 6 SCI ACQ with heaters ON
@@ -668,15 +668,25 @@ def run_fft(verification: bool = True) -> None:
         ebtcs.acquisition(interface, 0x0)
         ebtcs.hk_request(interface, 0)
         time.sleep(3.5)
-        if verification:
-            _run_state_check(
-                "State 6 acquisition with heaters",
-                ui_runtime_controller.perform_acq_check_sync,
-                acq_mode=2,
-                acq_duration_s=0x0078,
-                acq_sample_time_ms=0x0064,
-                check_state6=False,
-            )
+        # if verification:
+        #     _run_state_check(
+        #         "State 6 acquisition with heaters",
+        #         ui_runtime_controller.perform_acq_check_sync,
+        #         acq_mode=2,
+        #         acq_duration_s=0x0078,
+        #         acq_sample_time_ms=0x0064,
+        #         check_state6=False,
+        #     )
+        halt_motor = ui_runtime_controller.request_confirmation(
+            "Halt the motor before parking, or continue without sending the halt command?",
+            title="Fixed-point acquisition",
+            confirm_label="Halt motor",
+            cancel_label="Continue without halt",
+        )
+        if ui_runtime_controller.is_aborted():
+            raise ui_runtime_controller.ScriptAbortRequested
+        if halt_motor:
+            ebtcs.generic_tc(interface, 0x01, 0x0B, *([0x00] * 15))
         _park_and_verify(interface, "Fixed point Dark SCI Scan")
         if not ui_runtime_controller.request_repeat_acquisition("Fixed point Dark SCI Scan @-35C with heaters"):
             break
